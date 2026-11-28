@@ -430,10 +430,6 @@ export class Ship {
       this.shield = Math.min(st.shieldMax(), this.shield + 5 * dt);
     }
 
-    if (this.hull < 100 && this.hitFlash <= 0 && this.shieldDelay <= 0) {
-      this.hull = Math.min(100, this.hull + st.repairRate() * dt);
-    }
-
     /* ---- visuale ---- */
     this.bank += ((-this.vx / Math.max(1, st.strafeMax())) * 0.62 - this.bank) * Math.min(1, dt * 5);
     this.pitchVis += ((this.vy / Math.max(1, st.strafeMax())) * 0.3 - this.pitchVis) * Math.min(1, dt * 5);
@@ -516,13 +512,8 @@ export class Ship {
     return { destroyed: false, shieldBroken, damage: amount, hullDamage, absorbed, tier, source };
   }
 
-  repairHull(amount) {
-    this.hull = Math.min(100, this.hull + amount);
-  }
-
   refillAtCheckpoint() {
     const st = this.state;
-    this.hull = Math.min(100, this.hull + st.checkpointRepair());
     this.shield = st.shieldMax();
     this.energy = st.energyMax();
     this.boostCharge = 100;

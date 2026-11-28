@@ -195,6 +195,9 @@ html, body {
 .mc-note { margin-top: 10px; font-size: 10px; line-height: 1.5; color: var(--muted); letter-spacing: 0.04em; font-family: var(--mono); }
 .menu-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 9px; letter-spacing: 0.2em; color: rgba(124, 154, 181, 0.7); border-top: 1px solid rgba(95, 231, 255, 0.1); padding-top: 10px; }
 .blink { color: var(--orange); animation: blink 2.4s infinite; text-shadow: 0 0 12px rgba(255, 154, 60, 0.5); }
+.install-link { background: transparent; border: 1px solid rgba(95, 231, 255, 0.35); color: var(--cyan); font-family: var(--mono); font-size: 8px; letter-spacing: 0.12em; padding: 4px 9px; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.install-link:hover { background: rgba(95, 231, 255, 0.1); border-color: rgba(95, 231, 255, 0.7); }
+.install-link.hidden { display: none; }
 
 /* ---------- panels ---------- */
 .panel {

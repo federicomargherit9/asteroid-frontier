@@ -99,6 +99,7 @@ export class GameSession {
     this._stationTarget = null;
     this.repairActive = false;
     this.repairTime = 0;
+    this.repairDuration = this.state.repairDuration();
     this._energyLocked = false;
     this.msgCooldown = 0;
     this.objective = this.zone.objective;
@@ -115,6 +116,8 @@ export class GameSession {
     this.world.reset(idx, this.resumeDistance);
     this.hazards.reset(idx, startProgress);
     this.ship.reset(-this.resumeDistance, idx);
+    // Lo scafo non si ripara ai checkpoint: si conserva tra un settore e l'altro.
+    this.ship.hull = Math.max(1, Math.min(100, this.state.data.hull ?? 100));
     this.ship.applyCosmetics(this.state.data.cosmetics);
     this.weapons.reset();
     this.effects.clear();
@@ -137,7 +140,7 @@ export class GameSession {
     this.updateHudOnce();
     this.hud.toast(`${this.zone.name} · ${(this.zone.length / 100).toFixed(0)} KM`, '', 3.2);
     if (this.resumeDistance > 0) {
-      this.say('ORION', `Ripresa dal checkpoint intermedio, comandante {name}. Integrità e rotta ripristinate.`, 5, 1);
+      this.say('ORION', `Ripresa dal checkpoint intermedio, comandante {name}. Rotta ripristinata; lo scafo resta nello stato dell'ultimo salvataggio.`, 5, 1);
     }
   }
 
@@ -415,6 +418,7 @@ export class GameSession {
   }
 
   startRepair() {
+    this.repairDuration = this.state.repairDuration();
     if (!this.active || this.dead || this.checkpointActive) return;
     if (this.repairActive) {
       this.hud.toast('RIPARAZIONE GIÀ IN CORSO', 'warn', 1.8);
@@ -449,7 +453,7 @@ export class GameSession {
     this.ship.scanning = false;
     this.scanProgress = 0;
     this.hud.bossBanner('RIPARAZIONE IN CORSO', 2.8);
-    this.hud.toast('NAVE VULNERABILE · COMANDI DI VOLO BLOCCATI PER 6,5 S', 'warn', 3.6);
+    this.hud.toast(`NAVE VULNERABILE · COMANDI DI VOLO BLOCCATI PER ${this.repairDuration.toFixed(1).replace('.', ',')} S`, 'warn', 3.6);
     this.say('ORION', 'Riparazione avviata, comandante. Tengo io la rotta: lei resti concentrato sullo scafo. Siamo vulnerabili fino al completamento.', 6, 2);
     this.audio.sfx('ui');
   }
@@ -461,6 +465,8 @@ export class GameSession {
     this.repairActive = false;
     this.ship.repairing = false;
     this.ship.hull = 100;
+    this.state.data.hull = 100;
+    this.state.save();
     this.hud.bossBanner('RIPARAZIONE COMPLETATA', 2.8);
     this.hud.toast('SCAFO RIPRISTINATO · INTEGRITÀ 100%', 'good', 3.4);
     this.say('ORION', 'Riparazione completata. Lo scafo è di nuovo integro: può riprendere i comandi.', 5, 1);
@@ -850,8 +856,8 @@ export class GameSession {
     const progress = Math.min(1, this.ship.distance / this.zone.length);
     if (progress < 0.5) return;
     this.midCheckpointDone = true;
+    this.state.data.hull = this.ship.hull;
     this.state.setMidCheckpoint(this.zoneIdx, this.ship.distance);
-    this.ship.repairHull(14);
     this.ship.shield = Math.min(this.state.shieldMax(), this.ship.shield + 20);
     this.audio.sfx('checkpoint');
     this.hud.toast('CHECKPOINT INTERMEDIO · SALVATAGGIO AUTOMATICO', 'good', 3.2);
@@ -973,6 +979,7 @@ export class GameSession {
     this.hud.setScan(false);
 
     const integrity = this.ship.hull / 100;
+    this.state.data.hull = this.ship.hull;
     const stars = this.state.completeCheckpoint(this.zoneIdx, {
       integrity,
       scans: this.scans,
@@ -988,7 +995,7 @@ export class GameSession {
     this.state.clearMidCheckpoint();
     this.engine.scene.fog.density = this.zone.palette.fogDensity;
     this.flushStats();
-    this.say('BASE DI CONTROLLO', `Checkpoint raggiunto, comandante {name}. Dati di volo trasmessi alla Terra. Integrità e scudo ripristinati.`, 6, 2);
+    this.say('BASE DI CONTROLLO', `Checkpoint raggiunto, comandante {name}. Dati di volo trasmessi alla Terra. Scudo ed energia ripristinati; lo scafo resta danneggiato e va riparato manualmente.`, 6, 2);
 
     const isLast = this.zoneIdx >= ZONES.length - 1;
     const payload = {

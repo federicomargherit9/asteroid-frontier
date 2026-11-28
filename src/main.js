@@ -230,8 +230,59 @@ function applyCapturedBinding(code) {
   audio.sfx('click');
 }
 
+/* ---------------- PWA ---------------- */
+let deferredInstallPrompt = null;
+
+function isStandalone() {
+  return window.matchMedia?.('(display-mode: standalone)')?.matches || navigator.standalone === true;
+}
+
+function refreshInstallButton() {
+  $('install-app')?.classList.toggle('hidden', isStandalone());
+}
+
+function promptInstall() {
+  if (deferredInstallPrompt) {
+    const prompt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    prompt.prompt();
+    prompt.userChoice?.then((choice) => {
+      if (choice?.outcome === 'accepted') refreshInstallButton();
+    });
+    return;
+  }
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  infoModal(
+    'INSTALLA ASTEROID FRONTIER',
+    ios
+      ? 'Tocca il pulsante Condividi di Safari, poi scegli "Aggiungi a Home" per installare il gioco come app.'
+      : 'Apri il menu del browser e scegli "Installa app" (Chrome/Edge) oppure "Aggiungi alla schermata Home" per installare il gioco.',
+  );
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  refreshInstallButton();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  $('install-app')?.classList.add('hidden');
+});
+
+function setupPwa() {
+  refreshInstallButton();
+  if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    });
+  }
+}
+
 /* ---------------- avvio ---------------- */
 function boot() {
+  setupPwa();
   engine.setQuality(resolveQuality(gameState.data.settings.quality));
   session.world.setQuality(resolveQuality(gameState.data.settings.quality));
   audio.applyVolumes(gameState.data.settings);
@@ -788,6 +839,14 @@ function showFinaleScreen() {
 }
 
 /* ---------------- MODALE ---------------- */
+function infoModal(title, text) {
+  $('modal-title').textContent = title;
+  $('modal-text').textContent = text;
+  $('modal-actions').innerHTML = '<button class="btn primary" id="modal-ok">CHIUDI</button>';
+  $('modal').classList.remove('hidden');
+  $('modal-ok').onclick = () => $('modal').classList.add('hidden');
+}
+
 function confirmModal(title, text, label, onConfirm) {
   $('modal-title').textContent = title;
   $('modal-text').textContent = text;
@@ -812,6 +871,7 @@ function handleAction(action) {
     case 'archive': openArchive('science', 'menu'); break;
     case 'settings': openSettings('menu'); break;
     case 'credits': showScreen('screen-credits'); mode = 'menu'; break;
+    case 'install-app': promptInstall(); break;
     case 'hud-manual': if (mode === 'playing') openManual('playing'); break;
     case 'pause-archive': openArchive('comms', 'pause'); break;
     case 'pause-manual': openManual('pause'); break;

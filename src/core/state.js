@@ -39,7 +39,7 @@ export const UPGRADE_DEFS = {
   },
   repair: {
     name: 'NANO-RIPARATORI',
-    desc: 'Riparazione passiva dello scafo e recupero maggiore ai checkpoint.',
+    desc: 'Accelerano l\'operazione manuale di riparazione (H): ogni livello riduce la durata di 0,5 secondi.',
     max: 5,
     cost: (lvl) => ({ crystals: 55 + lvl * 40, materials: 25 + lvl * 20 }),
   },
@@ -80,6 +80,7 @@ const DEFAULT_SAVE = () => ({
   zone: 0,                // current zone index
   highestZone: 0,
   resources: { crystals: 0, materials: 0, data: 0, samples: 0 },
+  hull: 100,
   upgrades: {
     engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
     ionPower: 1, ionEfficiency: 1, nukeCapacity: 1, targeting: 1,
@@ -296,8 +297,7 @@ export class GameState {
   energyRegen() { return 5.5 + (this.level('booster') - 1) * 0.8; }
   boostPower() { return 1.55 + (this.level('booster') - 1) * 0.1; }
   radarRange() { return 330 + (this.level('sensors') - 1) * 85; }
-  repairRate() { return (this.level('repair') - 1) * 0.35; }
-  checkpointRepair() { return 12 + (this.level('repair') - 1) * 5; }
+  repairDuration() { return Math.max(4.5, 6.5 - (this.level('repair') - 1) * 0.5); }
   ionDamage() { return 34 + (this.level('ionPower') - 1) * 11; }
   ionDrain() { return 26 - (this.level('ionEfficiency') - 1) * 3.2; }
   nukeMax() { return 2 + this.level('nukeCapacity'); }
@@ -318,6 +318,7 @@ export class GameState {
     this.data.midCheckpoint = null;
     this.data.commsLog = [];
     this.data.resources = { crystals: 0, materials: 0, data: 0, samples: 0 };
+    this.data.hull = 100;
     this.data.upgrades = {
       engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
       ionPower: 1, ionEfficiency: 1, nukeCapacity: 1, targeting: 1,
