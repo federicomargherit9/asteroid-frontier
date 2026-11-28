@@ -1,0 +1,407 @@
+/* =========================================================
+   SHIP — modello procedurale e fisica di volo
+   ========================================================= */
+import * as THREE from 'three';
+
+function flameMaterial(color) {
+  return new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.75,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+export function createShipModel(cosmetics = {}) {
+  const hullHex = cosmetics.hull || '#2c3d58';
+  const accentHex = cosmetics.accent || '#5fe7ff';
+  const lightHex = cosmetics.light || '#5fe7ff';
+
+  const group = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: hullHex, metalness: 0.72, roughness: 0.34, emissive: 0x000000,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({
+    color: 0x121a26, metalness: 0.85, roughness: 0.42,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentHex, emissive: accentHex, emissiveIntensity: 1.6, metalness: 0.4, roughness: 0.3,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x081826, metalness: 0.9, roughness: 0.08,
+    emissive: accentHex, emissiveIntensity: 0.22,
+  });
+
+  // fusoliera
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.5, 6.4, 8, 18), hullMat);
+  body.rotation.x = Math.PI / 2;
+  body.scale.set(1, 1, 0.86);
+  group.add(body);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(1.46, 4.4, 18), hullMat);
+  nose.rotation.x = -Math.PI / 2;
+  nose.position.z = -6.4;
+  group.add(nose);
+
+  const noseTip = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.5, 12), accentMat);
+  noseTip.rotation.x = -Math.PI / 2;
+  noseTip.position.z = -8.4;
+  group.add(noseTip);
+
+  // dorso / schiena
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 5.8), darkMat);
+  spine.position.set(0, 1.2, 1.4);
+  group.add(spine);
+
+  // ali principali
+  const wingGeo = new THREE.BoxGeometry(6.6, 0.22, 2.5);
+  for (const sign of [-1, 1]) {
+    const wing = new THREE.Mesh(wingGeo, hullMat);
+    wing.position.set(sign * 3.7, -0.35, 1.6);
+    wing.rotation.y = sign * -0.22;
+    wing.rotation.z = sign * -0.06;
+    group.add(wing);
+
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 3.1), darkMat);
+    tip.position.set(sign * 6.6, -0.3, 2.2);
+    tip.rotation.y = sign * -0.42;
+    group.add(tip);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.09, 0.16), accentMat);
+    stripe.position.set(sign * 2.9, 0.02, 0.5);
+    stripe.rotation.y = sign * -0.22;
+    group.add(stripe);
+
+    const nav = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 8, 8),
+      new THREE.MeshBasicMaterial({ color: sign < 0 ? 0xff3b4e : 0x4dffa6 }),
+    );
+    nav.position.set(sign * 6.7, -0.28, 3.6);
+    group.add(nav);
+
+    // motori
+    const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 3.4, 14), darkMat);
+    nacelle.rotation.x = Math.PI / 2;
+    nacelle.position.set(sign * 1.95, -0.1, 4.1);
+    group.add(nacelle);
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.11, 8, 18), accentMat);
+    ring.position.set(sign * 1.95, -0.1, 5.75);
+    group.add(ring);
+
+    const nozzle = new THREE.Mesh(
+      new THREE.CircleGeometry(0.85, 16),
+      new THREE.MeshBasicMaterial({ color: lightHex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    nozzle.position.set(sign * 1.95, -0.1, 5.79);
+    group.add(nozzle);
+
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.8, 4.2, 14, 1, true), flameMaterial(lightHex));
+    flame.rotation.x = Math.PI / 2;
+    flame.position.set(sign * 1.95, -0.1, 7.9);
+    group.add(flame);
+    group.userData.flames = group.userData.flames || [];
+    group.userData.flames.push(flame);
+  }
+
+  // pinna verticale
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.2, 2.6), hullMat);
+  fin.position.set(0, 1.9, 4.1);
+  fin.rotation.x = -0.18;
+  group.add(fin);
+  const finLight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 2.2), accentMat);
+  finLight.position.set(0, 3.0, 4.0);
+  group.add(finLight);
+
+  // abitacolo
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.15, 20, 14), glassMat);
+  canopy.scale.set(1, 0.62, 1.9);
+  canopy.position.set(0, 0.95, -2.6);
+  group.add(canopy);
+  const canopyRim = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.06, 6, 20), accentMat);
+  canopyRim.rotation.x = Math.PI / 2;
+  canopyRim.scale.set(1, 1.9, 1);
+  canopyRim.position.set(0, 0.92, -2.6);
+  group.add(canopyRim);
+
+  // luci di posizione
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: makeGlow(), color: lightHex, transparent: true, opacity: 0.75,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  glow.scale.set(7, 7, 1);
+  glow.position.set(0, -0.2, 6.4);
+  group.add(glow);
+
+  const engineLight = new THREE.PointLight(new THREE.Color(lightHex), 40, 55, 2);
+  engineLight.position.set(0, 0, 6);
+  group.add(engineLight);
+
+  // bolla scudo
+  const shieldMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(9.2, 22, 16),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(accentHex), transparent: true, opacity: 0,
+      wireframe: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }),
+  );
+  shieldMesh.visible = false;
+  group.add(shieldMesh);
+
+  group.userData.parts = { hullMat, darkMat, accentMat, glassMat, shieldMesh, engineLight, glow, flames: group.userData.flames };
+  group.userData.applyCosmetics = (cos = {}) => {
+    const h = cos.hull || hullHex;
+    const a = cos.accent || accentHex;
+    const l = cos.light || lightHex;
+    hullMat.color.set(h);
+    accentMat.color.set(a);
+    accentMat.emissive.set(a);
+    glassMat.emissive.set(a);
+    shieldMesh.material.color.set(a);
+    engineLight.color.set(l);
+    glow.material.color.set(l);
+    group.userData.flames?.forEach((f) => f.material.color.set(l));
+  };
+
+  return group;
+}
+
+let _glowTex;
+function makeGlow() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _glowTex = new THREE.CanvasTexture(c);
+  _glowTex.colorSpace = THREE.SRGBColorSpace;
+  return _glowTex;
+}
+
+export class Ship {
+  constructor(engine, state) {
+    this.engine = engine;
+    this.state = state;
+    this.model = createShipModel(state.data.cosmetics);
+    engine.scene.add(this.model);
+    this.pos = new THREE.Vector3(0, 0, 0);
+    this.vx = 0;
+    this.vy = 0;
+    this.speed = 70;
+    this.bank = 0;
+    this.pitchVis = 0;
+    this.alive = true;
+    this.boosting = false;
+    this.shieldActive = false;
+    this.invuln = 0;
+    this.hitFlash = 0;
+    this.instability = 0;
+    this.scanning = false;
+    this.zoneIndex = 0;
+    this.startZ = 0;
+    this.reset(0, 0);
+  }
+
+  reset(zStart = 0, zoneIndex = 0, keepHull = true) {
+    const st = this.state;
+    this.zoneIndex = zoneIndex;
+    this.startZ = zStart;
+    this.pos.set(0, 0, zStart);
+    this.vx = 0; this.vy = 0;
+    this.speed = st.cruiseSpeed() * 0.7;
+    this.hull = keepHull && this.hull != null ? Math.min(100, this.hull + 12) : 100;
+    this.hull = 100;
+    this.shield = st.shieldMax();
+    this.shieldMax = st.shieldMax();
+    this.energy = st.energyMax();
+    this.boostCharge = 100;
+    this.nukes = st.nukeMax();
+    this.alive = true;
+    this.invuln = 3;
+    this.shieldDelay = 0;
+    this.hitFlash = 0;
+    this.instability = 0;
+    this.scanning = false;
+    this.model.visible = true;
+    this.model.position.copy(this.pos);
+    this.model.rotation.set(0, 0, 0);
+    this.stats = { scans: 0, avoided: 0, distance: 0, crystals: 0 };
+    this.shieldMesh().visible = false;
+  }
+
+  shieldMesh() { return this.model.userData.parts.shieldMesh; }
+
+  applyCosmetics(cos) { this.model.userData.applyCosmetics?.(cos); }
+
+  get distance() { return Math.max(0, this.startZ - this.pos.z); }
+  get speedDisplay() { return Math.round(this.speed * 10); }
+  get noseWorld() { return new THREE.Vector3(this.pos.x, this.pos.y, this.pos.z - 7.5); }
+  get forward() { return new THREE.Vector3(0, 0, -1); }
+
+  setCockpit(enabled) {
+    this.model.visible = !enabled;
+  }
+
+  update(dt, ctrl, limits) {
+    if (!this.alive) return;
+    const st = this.state;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.hitFlash = Math.max(0, this.hitFlash - dt);
+    this.instability = Math.max(0, this.instability - dt);
+    this.shieldDelay = Math.max(0, this.shieldDelay - dt);
+
+    /* ---- velocità ---- */
+    let target = st.cruiseSpeed();
+    if (ctrl.throttle > 0) target = st.cruiseSpeed() + ctrl.throttle * (st.maxSpeed() - st.cruiseSpeed());
+    else if (ctrl.throttle < 0) target = st.cruiseSpeed() + ctrl.throttle * (st.cruiseSpeed() - st.minSpeed());
+
+    this.boosting = false;
+    if (ctrl.boost && this.boostCharge > 1 && this.energy > 2 && !this.scanning) {
+      this.boosting = true;
+      target *= st.boostPower();
+      this.energy = Math.max(0, this.energy - 15 * dt);
+      this.boostCharge = Math.max(0, this.boostCharge - 26 * dt);
+    } else {
+      this.boostCharge = Math.min(100, this.boostCharge + 10 * dt);
+    }
+
+    this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.8 : 1.7));
+    this.speed = Math.max(st.minSpeed() * 0.8, this.speed);
+
+    /* ---- manovra ---- */
+    const strafe = st.strafeMax() * (this.instability > 0 ? 0.65 : 1);
+    const response = Math.min(1, dt * (6.2 + st.level('maneuver') * 0.3));
+    this.vx += (ctrl.x * strafe - this.vx) * response;
+    this.vy += (ctrl.y * strafe * 0.82 - this.vy) * response;
+    if (this.instability > 0.05) {
+      this.vx += (Math.random() - 0.5) * 22 * dt;
+      this.vy += (Math.random() - 0.5) * 18 * dt;
+    }
+    this.pos.x += this.vx * dt;
+    this.pos.y += this.vy * dt;
+    this.pos.z -= this.speed * dt;
+
+    /* ---- limiti del corridoio ---- */
+    if (limits) {
+      const minX = limits.centerX - limits.halfW;
+      const maxX = limits.centerX + limits.halfW;
+      if (this.pos.x < minX) { this.pos.x = minX; this.vx = Math.max(0, this.vx); }
+      if (this.pos.x > maxX) { this.pos.x = maxX; this.vx = Math.min(0, this.vx); }
+      if (this.pos.y < -limits.halfH) { this.pos.y = -limits.halfH; this.vy = Math.max(0, this.vy); }
+      if (this.pos.y > limits.halfH) { this.pos.y = limits.halfH; this.vy = Math.min(0, this.vy); }
+    }
+
+    /* ---- energia, scudo, riparazione ---- */
+    this.energy = Math.min(st.energyMax(), this.energy + st.energyRegen() * dt);
+    this.shieldActive = !!ctrl.shield && this.energy > 1;
+
+    if (this.shieldDelay <= 0) {
+      this.shield = Math.min(st.shieldMax(), this.shield + st.shieldRegen() * dt);
+    }
+    if (this.shieldActive) {
+      this.energy = Math.max(0, this.energy - 13 * dt);
+      this.shield = Math.min(st.shieldMax(), this.shield + 5 * dt);
+    }
+
+    if (this.hull < 100 && this.hitFlash <= 0 && this.shieldDelay <= 0) {
+      this.hull = Math.min(100, this.hull + st.repairRate() * dt);
+    }
+
+    /* ---- visuale ---- */
+    this.bank += ((-this.vx / Math.max(1, st.strafeMax())) * 0.62 - this.bank) * Math.min(1, dt * 5);
+    this.pitchVis += ((this.vy / Math.max(1, st.strafeMax())) * 0.3 - this.pitchVis) * Math.min(1, dt * 5);
+
+    this.model.position.copy(this.pos);
+    this.model.position.y += Math.sin(performance.now() * 0.0016) * 0.25;
+    this.model.rotation.z = this.bank;
+    this.model.rotation.x = this.pitchVis;
+    this.model.rotation.y = this.bank * 0.12;
+
+    const speedRatio = Math.min(1.4, this.speed / Math.max(1, st.maxSpeed()));
+    const parts = this.model.userData.parts;
+    if (parts?.flames) {
+      parts.flames.forEach((f, i) => {
+        const flicker = 0.9 + Math.sin(performance.now() * 0.03 + i * 2) * 0.1;
+        const base = this.boosting ? 2.1 : 0.8 + speedRatio * 0.6;
+        f.scale.set(1, base * flicker, 1);
+        f.material.opacity = this.boosting ? 0.95 : 0.6 + speedRatio * 0.25;
+      });
+    }
+    if (parts?.hullMat) {
+      parts.hullMat.emissive.setHex(this.hitFlash > 0 ? 0x881111 : 0x000000);
+      parts.hullMat.emissiveIntensity = this.hitFlash > 0 ? 1.4 : 0;
+    }
+    const shieldVis = this.shieldActive || this.invuln > 2.2;
+    const shieldMesh = this.shieldMesh();
+    if (shieldMesh) {
+      shieldMesh.visible = shieldVis;
+      const targetOpacity = this.shieldActive ? 0.16 + Math.sin(performance.now() * 0.006) * 0.03 : 0.06;
+      shieldMesh.material.opacity += (targetOpacity - shieldMesh.material.opacity) * Math.min(1, dt * 8);
+      shieldMesh.rotation.y += dt * 0.35;
+      shieldMesh.rotation.x += dt * 0.18;
+    }
+    if (parts?.engineLight) {
+      parts.engineLight.intensity = this.boosting ? 90 : 35 + speedRatio * 25;
+    }
+  }
+
+  damage(amount, source = 'collision') {
+    if (!this.alive || this.invuln > 0) return null;
+    const st = this.state;
+    this.invuln = 1.35;
+    this.shieldDelay = 4.5;
+    this.instability = 1.5;
+    this.hitFlash = 0.5;
+
+    let dmg = amount;
+    if (this.shieldActive) {
+      dmg *= 0.5;
+      this.energy = Math.max(0, this.energy - amount * 0.4);
+    }
+    let shieldBroken = false;
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, dmg);
+      this.shield -= absorbed;
+      dmg -= absorbed;
+      if (this.shield <= 0.01) { this.shield = 0; shieldBroken = true; }
+    }
+    if (dmg > 0) this.hull = Math.max(0, this.hull - dmg);
+
+    this.engine.addShake(0.5 + Math.min(1, amount / 30) * 0.7);
+    if (this.hull <= 0) {
+      this.alive = false;
+      return { destroyed: true, shieldBroken, damage: amount, source };
+    }
+    return { destroyed: false, shieldBroken, damage: amount, source };
+  }
+
+  repairHull(amount) {
+    this.hull = Math.min(100, this.hull + amount);
+  }
+
+  refillAtCheckpoint() {
+    const st = this.state;
+    this.hull = Math.min(100, this.hull + st.checkpointRepair());
+    this.shield = st.shieldMax();
+    this.energy = st.energyMax();
+    this.boostCharge = 100;
+    this.nukes = Math.max(this.nukes, Math.min(st.nukeMax(), this.nukes + 1));
+  }
+
+  consumeEnergy(v) {
+    if (this.energy < v) return false;
+    this.energy -= v;
+    return true;
+  }
+
+  cockpitPosition(out = new THREE.Vector3()) {
+    return out.set(this.pos.x, this.pos.y + 1.55, this.pos.z - 1.9);
+  }
+}

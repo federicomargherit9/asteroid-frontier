@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.logs/
+.freebuff/
+.env
+.env.*
+!.env.example
+*.log
+.github-token*
+.DS_Store
+Thumbs.db

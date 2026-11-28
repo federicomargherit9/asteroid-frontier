@@ -1,0 +1,316 @@
+/* =========================================================
+   PERSISTENT GAME STATE — salvataggi, potenziamenti, risorse
+   ========================================================= */
+import { ZONES, TOTAL_CHECKPOINTS } from './story.js';
+
+export const SAVE_KEY = 'asteroid-frontier-save-v1';
+
+export const UPGRADE_DEFS = {
+  engine: {
+    name: 'MOTORE',
+    desc: 'Velocità massima di crociera e spinta del propulsore principale.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 40 + lvl * 35, materials: 15 + lvl * 18 }),
+  },
+  shield: {
+    name: 'SCUDO',
+    desc: 'Capacità dello scudo energetico e velocità di rigenerazione.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 45 + lvl * 40, materials: 10 + lvl * 15 }),
+  },
+  maneuver: {
+    name: 'MANOVRABILITÀ',
+    desc: 'Risposta dei propulsori laterali e stabilità in virata.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 35 + lvl * 30, materials: 20 + lvl * 12 }),
+  },
+  sensors: {
+    name: 'SENSORI',
+    desc: 'Portata del radar ed evidenziazione degli ostacoli pericolosi.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 30 + lvl * 25, materials: 10 + lvl * 10, data: 1 + lvl }),
+  },
+  booster: {
+    name: 'PROPULSORE',
+    desc: 'Durata e ricarica dell\'impulso temporaneo di velocità.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 50 + lvl * 45, materials: 15 + lvl * 14 }),
+  },
+  repair: {
+    name: 'NANO-RIPARATORI',
+    desc: 'Riparazione passiva dello scafo e recupero maggiore ai checkpoint.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 55 + lvl * 40, materials: 25 + lvl * 20 }),
+  },
+  ionPower: {
+    name: 'POTENZA IONICA',
+    desc: 'Danno del cannone ionizzante sui corpi rocciosi.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 60 + lvl * 50, materials: 15 + lvl * 16, data: 2 + lvl }),
+  },
+  ionEfficiency: {
+    name: 'EFFICIENZA IONICA',
+    desc: 'Riduce il consumo energetico del cannone ionizzante.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 45 + lvl * 35, materials: 10 + lvl * 12, data: 1 + lvl }),
+  },
+  nukeCapacity: {
+    name: 'SISTEMA NUCLEARE',
+    desc: 'Capacità massima delle cariche nucleari e tempo di ricarica.',
+    max: 4,
+    cost: (lvl) => ({ crystals: 80 + lvl * 60, materials: 30 + lvl * 25 }),
+  },
+  targeting: {
+    name: 'PUNTAMENTO',
+    desc: 'Precisione e portata del sistema di aggancio bersagli.',
+    max: 5,
+    cost: (lvl) => ({ crystals: 40 + lvl * 30, materials: 10 + lvl * 10, data: 1 + lvl }),
+  },
+};
+
+export const ARMAMENT_KEYS = ['ionPower', 'ionEfficiency', 'nukeCapacity', 'targeting'];
+export const SYSTEM_KEYS = ['engine', 'shield', 'maneuver', 'sensors', 'booster', 'repair'];
+
+const DEFAULT_SAVE = () => ({
+  version: 1,
+  nickname: 'COMANDANTE',
+  started: false,
+  checkpoint: 0,          // checkpoints completed (0..6)
+  zone: 0,                // current zone index
+  highestZone: 0,
+  resources: { crystals: 0, materials: 0, data: 0, samples: 0 },
+  upgrades: {
+    engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
+    ionPower: 1, ionEfficiency: 1, nukeCapacity: 1, targeting: 1,
+  },
+  science: [],
+  logs: [],
+  zoneStars: [0, 0, 0, 0, 0, 0],
+  cosmetics: { hull: '#2c3d58', accent: '#5fe7ff', light: '#5fe7ff' },
+  settings: { music: 0.55, sfx: 0.8, comms: 0.7, quality: 'auto', invertY: false },
+  stats: {
+    distance: 0, time: 0, avoided: 0, crystals: 0, collisions: 0,
+    runs: 0, deaths: 0, scans: 0, logsFound: 0, nukesFired: 0, ionTime: 0,
+  },
+  endingSeen: false,
+  chapter1Complete: false,
+});
+
+function deepMerge(base, extra) {
+  if (!extra || typeof extra !== 'object') return base;
+  for (const k of Object.keys(extra)) {
+    if (extra[k] && typeof extra[k] === 'object' && !Array.isArray(extra[k])) {
+      base[k] = deepMerge(base[k] ?? {}, extra[k]);
+    } else {
+      base[k] = extra[k];
+    }
+  }
+  return base;
+}
+
+export class GameState {
+  constructor() {
+    this.data = DEFAULT_SAVE();
+    this.load();
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        this.data = deepMerge(DEFAULT_SAVE(), parsed);
+      }
+    } catch (err) {
+      console.warn('Salvataggio non leggibile, uso un nuovo profilo.', err);
+      this.data = DEFAULT_SAVE();
+    }
+    return this.data;
+  }
+
+  save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
+      return true;
+    } catch (err) {
+      console.warn('Impossibile salvare i progressi.', err);
+      return false;
+    }
+  }
+
+  reset() {
+    const keepSettings = JSON.parse(JSON.stringify(this.data.settings));
+    const keepName = this.data.nickname;
+    this.data = DEFAULT_SAVE();
+    this.data.settings = keepSettings;
+    this.data.nickname = keepName;
+    this.save();
+  }
+
+  get nickname() { return this.data.nickname || 'COMANDANTE'; }
+  set nickname(v) {
+    const clean = String(v || '').trim().toUpperCase().replace(/[^A-Z0-9_\-]/g, '').slice(0, 14);
+    this.data.nickname = clean || 'COMANDANTE';
+  }
+
+  get hasProgress() { return this.data.started || this.data.checkpoint > 0; }
+  get progress() {
+    const base = this.data.checkpoint * (1 / TOTAL_CHECKPOINTS);
+    return Math.min(1, base);
+  }
+  get zoneStars() { return this.data.zoneStars; }
+
+  /* ---------- resources ---------- */
+  addResources(res = {}) {
+    for (const key of Object.keys(res)) {
+      if (this.data.resources[key] == null) continue;
+      this.data.resources[key] += res[key];
+    }
+    if (res.crystals) this.data.stats.crystals += res.crystals;
+    this.save();
+  }
+
+  canAfford(cost) {
+    const missing = {};
+    let ok = true;
+    for (const [k, v] of Object.entries(cost)) {
+      if ((this.data.resources[k] ?? 0) < v) { ok = false; missing[k] = v - (this.data.resources[k] ?? 0); }
+    }
+    return { ok, missing };
+  }
+
+  spend(cost) {
+    if (!this.canAfford(cost).ok) return false;
+    for (const [k, v] of Object.entries(cost)) this.data.resources[k] -= v;
+    this.save();
+    return true;
+  }
+
+  /* ---------- upgrades ---------- */
+  level(key) { return this.data.upgrades[key] ?? 0; }
+
+  nextCost(key) {
+    const def = UPGRADE_DEFS[key];
+    if (!def) return null;
+    const lvl = this.level(key);
+    if (lvl >= def.max) return null;
+    return def.cost(lvl);
+  }
+
+  buyUpgrade(key) {
+    const def = UPGRADE_DEFS[key];
+    if (!def) return false;
+    const lvl = this.level(key);
+    if (lvl >= def.max) return false;
+    const cost = def.cost(lvl);
+    if (!this.spend(cost)) return false;
+    this.data.upgrades[key] = lvl + 1;
+    this.save();
+    return true;
+  }
+
+  /* ---------- derived ship stats ---------- */
+  maxSpeed() { return 128 + (this.level('engine') - 1) * 13; }
+  cruiseSpeed() { return 84 + (this.level('engine') - 1) * 8; }
+  minSpeed() { return 46; }
+  accel() { return 190 + (this.level('maneuver') - 1) * 38; }
+  strafeMax() { return 78 + (this.level('maneuver') - 1) * 10; }
+  shieldMax() { return 100 + (this.level('shield') - 1) * 28; }
+  shieldRegen() { return 1.4 + (this.level('shield') - 1) * 0.55; }
+  energyMax() { return 100 + (this.level('booster') - 1) * 8; }
+  energyRegen() { return 5.5 + (this.level('booster') - 1) * 0.8; }
+  boostPower() { return 1.9 + (this.level('booster') - 1) * 0.12; }
+  radarRange() { return 330 + (this.level('sensors') - 1) * 85; }
+  repairRate() { return (this.level('repair') - 1) * 0.35; }
+  checkpointRepair() { return 12 + (this.level('repair') - 1) * 5; }
+  ionDamage() { return 34 + (this.level('ionPower') - 1) * 11; }
+  ionDrain() { return 26 - (this.level('ionEfficiency') - 1) * 3.2; }
+  nukeMax() { return 2 + this.level('nukeCapacity'); }
+  nukeReload() { return Math.max(2.5, 6.2 - (this.level('nukeCapacity') - 1) * 0.9); }
+  lockRange() { return 300 + (this.level('targeting') - 1) * 60; }
+  ionRange() { return 240 + (this.level('targeting') - 1) * 25; }
+
+  /* ---------- mission ---------- */
+  startMission(nickname) {
+    this.nickname = nickname;
+    this.data.started = true;
+    this.data.checkpoint = 0;
+    this.data.zone = 0;
+    this.data.highestZone = 0;
+    this.data.endingSeen = false;
+    this.data.chapter1Complete = false;
+    this.data.zoneStars = [0, 0, 0, 0, 0, 0];
+    this.data.resources = { crystals: 0, materials: 0, data: 0, samples: 0 };
+    this.data.upgrades = {
+      engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
+      ionPower: 1, ionEfficiency: 1, nukeCapacity: 1, targeting: 1,
+    };
+    this.data.stats.runs += 1;
+    this.save();
+  }
+
+  unlockScience(id) {
+    if (!id || this.data.science.includes(id)) return false;
+    this.data.science.push(id);
+    this.data.stats.scans += 1;
+    this.save();
+    return true;
+  }
+
+  unlockLog(id) {
+    if (!id || this.data.logs.includes(id)) return false;
+    this.data.logs.push(id);
+    this.data.stats.logsFound += 1;
+    this.save();
+    return true;
+  }
+
+  /** Records checkpoint completion; returns star rating 1-3. */
+  completeCheckpoint(zoneIdx, results = {}) {
+    const integrity = results.integrity ?? 1;
+    const scans = results.scans ?? 0;
+    const avoided = results.avoided ?? 0;
+    let stars = 1;
+    if (integrity > 0.45 && (scans >= 1 || avoided > 12)) stars = 2;
+    if (integrity > 0.7 && scans >= 2 && avoided > 20) stars = 3;
+    this.data.zoneStars[zoneIdx] = Math.max(this.data.zoneStars[zoneIdx] || 0, stars);
+    this.data.checkpoint = Math.min(TOTAL_CHECKPOINTS, Math.max(this.data.checkpoint, zoneIdx + 1));
+    this.data.zone = Math.max(this.data.zone, Math.min(ZONES.length - 1, zoneIdx + 1));
+    this.data.highestZone = Math.max(this.data.highestZone, Math.min(ZONES.length - 1, zoneIdx + 1));
+    this.save();
+    return stars;
+  }
+
+  finishCampaign() {
+    this.data.chapter1Complete = true;
+    this.data.endingSeen = true;
+    this.data.checkpoint = TOTAL_CHECKPOINTS;
+    this.save();
+  }
+
+  isZoneUnlocked(idx) {
+    return idx <= this.data.highestZone || idx === 0;
+  }
+
+  /** Zone index from which to resume. */
+  resumeZone() {
+    return Math.min(ZONES.length - 1, this.data.checkpoint);
+  }
+
+  summary() {
+    const totalStars = this.data.zoneStars.reduce((a, b) => a + b, 0);
+    return {
+      nickname: this.nickname,
+      checkpoint: this.data.checkpoint,
+      zone: ZONES[Math.min(this.data.zone, ZONES.length - 1)]?.name ?? ZONES[0].name,
+      progress: Math.round(this.progress * 100),
+      resources: { ...this.data.resources },
+      stars: totalStars,
+      stats: { ...this.data.stats },
+      science: this.data.science.length,
+      logs: this.data.logs.length,
+    };
+  }
+}
+
+export const gameState = new GameState();
