@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#04070f" />
+    <meta name="description" content="Asteroid Frontier — missione scientifica nella fascia degli asteroidi, anno 2167." />
+    <title>ASTEROID FRONTIER — 2167</title>
+    <script type="module" crossorigin src="./assets/index-Ym5FRFD2.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CpInTCRs.css">
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="scanlines"></div>
+    <div id="vignette"></div>
+
+    <!-- ===================== BOOT ===================== -->
+    <section id="screen-boot" class="screen active">
+      <div class="boot">
+        <div class="boot-logo">ASTEROID<span>FRONTIER</span></div>
+        <div class="boot-bar"><i></i></div>
+        <p class="boot-text">INIZIALIZZAZIONE SISTEMI DI BORDO · A.D. 2167</p>
+      </div>
+    </section>
+
+    <!-- ===================== MAIN MENU ===================== -->
+    <section id="screen-menu" class="screen">
+      <div class="menu-wrap">
+        <div class="menu-head">
+          <div class="crew-tag">MISSIONE A.F.-01 · FASCIA PRINCIPALE · TRA MARTE E GIOVE</div>
+          <h1>ASTEROID <em>FRONTIER</em></h1>
+          <div class="menu-sub">ANNO 2167 · PROGRAMMA DI ESPLORAZIONE PROFONDA</div>
+        </div>
+
+        <div class="menu-grid">
+          <nav class="menu-nav">
+            <button class="mbtn primary" data-action="new-game"><span>NUOVA MISSIONE</span><i>01</i></button>
+            <button class="mbtn" data-action="continue"><span>CONTINUA</span><i id="menu-continue-info">—</i></button>
+            <button class="mbtn" data-action="chapters"><span>CAPITOLI</span><i>03</i></button>
+            <button class="mbtn" data-action="hangar"><span>HANGAR</span><i>04</i></button>
+            <button class="mbtn" data-action="archive"><span>ARCHIVIO SCIENTIFICO</span><i>05</i></button>
+            <button class="mbtn" data-action="settings"><span>IMPOSTAZIONI</span><i>06</i></button>
+            <button class="mbtn" data-action="credits"><span>CREDITI</span><i>07</i></button>
+          </nav>
+          <aside class="menu-card">
+            <div class="mc-label">STATO MISSIONE</div>
+            <div class="mc-row"><span>PILOTA</span><b id="menu-nickname">—</b></div>
+            <div class="mc-row"><span>SETTORE</span><b id="menu-zone">NON INIZIATA</b></div>
+            <div class="mc-row"><span>PROGRESSO</span><b id="menu-progress">0%</b></div>
+            <div class="mc-bar"><i id="menu-progress-fill"></i></div>
+            <div class="mc-row"><span>CHECKPOINT</span><b id="menu-checkpoint">0 / 6</b></div>
+            <div class="mc-row"><span>CRISTALLI</span><b id="menu-crystals">0</b></div>
+            <div class="mc-row"><span>DATI</span><b id="menu-data">0</b></div>
+            <div class="mc-note" id="menu-note">Nessun salvataggio. Avvia una nuova missione per iniziare.</div>
+          </aside>
+        </div>
+        <div class="menu-foot">
+          <span>A.D. 2167 · COMMISSIONE SCIENTIFICA INTERPLANETARIA</span>
+          <span class="blink">SEGNALE NON IDENTIFICATO · SORGENTE: FASCIA CENTRALE</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== NICKNAME ===================== -->
+    <section id="screen-nickname" class="screen">
+      <div class="panel narrow">
+        <div class="panel-kicker">REGISTRAZIONE EQUIPAGGIO</div>
+        <h2>IDENTIFICA IL PILOTA</h2>
+        <p class="panel-text">
+          Inserisci il tuo identificativo di missione. La base di controllo userà questo nominativo
+          in tutte le comunicazioni ufficiali durante l'attraversamento della fascia.
+        </p>
+        <label class="field">
+          <span>NOMINATIVO / NICKNAME</span>
+          <input id="nickname-input" type="text" maxlength="14" autocomplete="off" spellcheck="false" value="" placeholder="COMANDANTE" />
+        </label>
+        <p class="field-hint" id="nickname-hint">2–14 caratteri · lettere, numeri, trattino, underscore</p>
+        <div class="panel-actions">
+          <button class="btn" data-action="back-menu">INDIETRO</button>
+          <button class="btn primary" data-action="start-mission">AVVIA MISSIONE</button>
+        </div>
+        <p class="panel-foot">A.D. 2167 — STAZIONE ORBITALE ARES, MARTE</p>
+      </div>
+    </section>
+
+    <!-- ===================== CHAPTERS ===================== -->
+    <section id="screen-chapters" class="screen">
+      <div class="panel wide">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">NAVIGAZIONE MISSIONE</div>
+            <h2>SELEZIONE CAPITOLO</h2>
+          </div>
+          <button class="btn ghost" data-action="back-menu">CHIUDI</button>
+        </div>
+        <div class="chapters" id="chapters-list"></div>
+      </div>
+    </section>
+
+    <!-- ===================== HANGAR ===================== -->
+    <section id="screen-hangar" class="screen">
+      <div class="panel wide hangar">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">BAIA DI MANUTENZIONE · ARES</div>
+            <h2>HANGAR</h2>
+          </div>
+          <button class="btn ghost" data-action="close-hangar">CHIUDI</button>
+        </div>
+        <div class="hangar-grid">
+          <div class="hangar-stage">
+            <canvas id="hangar-canvas"></canvas>
+            <div class="hangar-hint">TRASCINA PER RUOTARE · ROTELLA PER ZOOM</div>
+            <div class="hangar-stats" id="hangar-stats"></div>
+          </div>
+          <div class="hangar-side">
+            <div class="tabs" id="hangar-tabs">
+              <button class="tab active" data-tab="systems">SISTEMI</button>
+              <button class="tab" data-tab="armaments">ARMAMENTI</button>
+              <button class="tab" data-tab="livery">LIVREA</button>
+            </div>
+            <div class="hangar-pane" id="pane-systems"></div>
+            <div class="hangar-pane hidden" id="pane-armaments"></div>
+            <div class="hangar-pane hidden" id="pane-livery">
+              <p class="pane-text">Ogni modifica alla livrea è visibile sull'astronave in volo.</p>
+              <div class="livery-row"><span>SCAFO</span><div id="swatch-hull" class="swatches"></div></div>
+              <div class="livery-row"><span>DETTAGLI</span><div id="swatch-accent" class="swatches"></div></div>
+              <div class="livery-row"><span>LUCI</span><div id="swatch-light" class="swatches"></div></div>
+            </div>
+            <div class="hangar-res" id="hangar-res"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ARCHIVE ===================== -->
+    <section id="screen-archive" class="screen">
+      <div class="panel wide">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">DATABASE SCIENTIFICO · A.D. 2167</div>
+            <h2>ARCHIVIO DELLA MISSIONE</h2>
+          </div>
+          <button class="btn ghost" data-action="back-from-archive">CHIUDI</button>
+        </div>
+        <div class="archive-grid">
+          <div class="archive-list">
+            <div class="tabs">
+              <button class="tab active" data-archive="science">SCOPERTE</button>
+              <button class="tab" data-archive="logs">REGISTRAZIONI</button>
+              <button class="tab" data-archive="stats">STATISTICHE</button>
+            </div>
+            <div id="archive-items" class="archive-items"></div>
+          </div>
+          <div class="archive-detail" id="archive-detail">
+            <div class="ad-empty">Seleziona una voce per leggerne il contenuto.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== SETTINGS ===================== -->
+    <section id="screen-settings" class="screen">
+      <div class="panel narrow">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">CONSOLE DI BORDO</div>
+            <h2>IMPOSTAZIONI</h2>
+          </div>
+          <button class="btn ghost" data-action="back-settings">CHIUDI</button>
+        </div>
+        <div class="settings">
+          <div class="setting">
+            <label for="vol-music">MUSICA</label>
+            <input id="vol-music" type="range" min="0" max="100" value="55" />
+            <output id="out-music">55%</output>
+          </div>
+          <div class="setting">
+            <label for="vol-sfx">EFFETTI</label>
+            <input id="vol-sfx" type="range" min="0" max="100" value="80" />
+            <output id="out-sfx">80%</output>
+          </div>
+          <div class="setting">
+            <label for="vol-comms">COMUNICAZIONI</label>
+            <input id="vol-comms" type="range" min="0" max="100" value="70" />
+            <output id="out-comms">70%</output>
+          </div>
+          <div class="setting">
+            <label for="quality">QUALITÀ GRAFICA</label>
+            <select id="quality">
+              <option value="auto">AUTOMATICA</option>
+              <option value="high">ALTA</option>
+              <option value="medium">MEDIA</option>
+              <option value="low">BASSA</option>
+            </select>
+          </div>
+          <div class="setting">
+            <label for="invert-y">INVERTI ASSE VERTICALE</label>
+            <input id="invert-y" type="checkbox" />
+          </div>
+          <div class="setting">
+            <label for="setting-nickname">NICKNAME PILOTA</label>
+            <input id="setting-nickname" type="text" maxlength="14" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="settings-actions">
+            <button class="btn danger" data-action="reset-save">AZZERA SALVATAGGIO</button>
+            <button class="btn primary" data-action="save-settings">SALVA</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== CREDITS ===================== -->
+    <section id="screen-credits" class="screen">
+      <div class="panel narrow">
+        <div class="panel-kicker">A.D. 2167</div>
+        <h2>ASTEROID FRONTIER</h2>
+        <p class="panel-text">
+          Un'avventura arcade di esplorazione e sopravvivenza nella fascia principale degli asteroidi.
+          Missione A.F.-01, tra Marte e Giove.
+        </p>
+        <div class="credits-list">
+          <div><span>DIREZIONE MISSIONE</span><b>Commissione Scientifica Interplanetaria</b></div>
+          <div><span>INGEGNERIA DI BORDO</span><b>Orbital Systems Division</b></div>
+          <div><span>MOTORE GRAFICO</span><b>Three.js</b></div>
+          <div><span>SINTESI AUDIO</span><b>Sintesi procedurale WebAudio</b></div>
+          <div><span>PILOTA</span><b id="credits-nickname">—</b></div>
+        </div>
+        <button class="btn" data-action="back-menu">Torna al menu</button>
+        <p class="panel-foot">La missione non è ancora finita.</p>
+      </div>
+    </section>
+
+    <!-- ===================== PAUSE ===================== -->
+    <section id="screen-pause" class="screen overlay">
+      <div class="panel narrow">
+        <div class="panel-kicker">SIMULAZIONE SOSPESA</div>
+        <h2>PAUSA</h2>
+        <div class="pause-info" id="pause-info"></div>
+        <div class="panel-actions column">
+          <button class="btn primary" data-action="resume">RIPRENDI</button>
+          <button class="btn" data-action="pause-map">MAPPA MISSIONE</button>
+          <button class="btn" data-action="pause-hangar">HANGAR</button>
+          <button class="btn" data-action="pause-settings">IMPOSTAZIONI</button>
+          <button class="btn danger" data-action="abort">ABBANDONA MISSIONE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== CHECKPOINT ===================== -->
+    <section id="screen-checkpoint" class="screen overlay">
+      <div class="panel wide">
+        <div class="panel-kicker" id="cp-kicker">CHECKPOINT RAGGIUNTO</div>
+        <h2 id="cp-title">STAZIONE DI RICERCA ALPHA</h2>
+        <div class="cp-grid">
+          <div class="cp-main">
+            <p class="panel-text" id="cp-text"></p>
+            <div class="cp-stars" id="cp-stars"></div>
+            <div class="cp-stats" id="cp-stats"></div>
+            <div class="panel-actions">
+              <button class="btn primary" data-action="continue-mission">CONTINUA MISSIONE</button>
+              <button class="btn" data-action="cp-hangar">HANGAR</button>
+              <button class="btn ghost" data-action="cp-abort">SALVA E TORNA AL MENU</button>
+            </div>
+          </div>
+          <div class="cp-side">
+            <div class="mc-label">PROGRESSO CAMPAGNA</div>
+            <div class="mission-bar"><i id="cp-progress-fill"></i></div>
+            <div class="cp-side-row"><span>PROGRESSO</span><b id="cp-progress">0%</b></div>
+            <div class="cp-side-row"><span>SETTORE</span><b id="cp-sector">—</b></div>
+            <div class="cp-side-row"><span>PROSSIMO CP</span><b id="cp-next">—</b></div>
+            <div class="cp-side-row"><span>DISTANZA</span><b id="cp-distance">—</b></div>
+            <div class="cp-side-row"><span>CRISTALLI</span><b id="cp-crystals">0</b></div>
+            <div class="cp-side-row"><span>DATI</span><b id="cp-data">0</b></div>
+            <div class="cp-note">Salvataggio automatico completato.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== GAME OVER ===================== -->
+    <section id="screen-gameover" class="screen overlay">
+      <div class="panel narrow">
+        <div class="panel-kicker danger-text">MISSIONE COMPROMESSA</div>
+        <h2>SEGNALE PERDUTO</h2>
+        <p class="panel-text" id="gameover-text"></p>
+        <div class="cp-stats" id="gameover-stats"></div>
+        <div class="panel-actions column">
+          <button class="btn primary" data-action="retry-checkpoint">RIPRENDI DALL'ULTIMO CHECKPOINT</button>
+          <button class="btn" data-action="gameover-menu">TORNA AL MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== HUD ===================== -->
+    <section id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="hud-block hud-zone">
+          <span class="hud-label">SETTORE</span>
+          <span id="hud-zone" class="hud-strong">ORBITA DI MARTE</span>
+          <span id="hud-objective" class="hud-obj">—</span>
+        </div>
+        <div class="hud-block hud-progress">
+          <div class="hud-label-row"><span class="hud-label">MISSIONE</span><span id="hud-progress-pct">0%</span></div>
+          <div class="mission-bar small"><i id="hud-progress-fill"></i></div>
+          <div class="hud-cp"><span id="hud-cp-next">PROSSIMO CP</span><b id="hud-cp-dist">—</b></div>
+        </div>
+        <div class="hud-block hud-radar">
+          <div class="hud-label-row"><span class="hud-label">RADAR</span><span id="hud-radar-range">—</span></div>
+          <canvas id="radar" width="180" height="180"></canvas>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="hud-block hud-systems">
+          <div class="sys"><span>SCUDO</span><div class="bar shield"><i id="bar-shield"></i></div><b id="val-shield">100</b></div>
+          <div class="sys"><span>INTEGRITÀ</span><div class="bar hull"><i id="bar-hull"></i></div><b id="val-hull">100</b></div>
+          <div class="sys"><span>ENERGIA</span><div class="bar energy"><i id="bar-energy"></i></div><b id="val-energy">100</b></div>
+          <div class="sys sys-ammo"><span>NUCLEARE</span><b id="val-nuke">3</b><span class="sep">/</span><span>IMPULSO</span><div class="bar boost"><i id="bar-boost"></i></div></div>
+        </div>
+        <div class="hud-block hud-speed">
+          <div class="speed-num" id="hud-speed">0</div>
+          <div class="speed-unit">M/S</div>
+          <div class="speed-throttle"><i id="throttle-fill"></i></div>
+          <div class="speed-state" id="speed-state">CROCIERA</div>
+        </div>
+        <div class="hud-block hud-res">
+          <div class="res"><i class="ico crystal">◈</i><b id="res-crystals">0</b></div>
+          <div class="res"><i class="ico material">▰</i><b id="res-materials">0</b></div>
+          <div class="res"><i class="ico data">⌬</i><b id="res-data">0</b></div>
+          <div class="res"><i class="ico sample">⬢</i><b id="res-samples">0</b></div>
+          <div class="hud-name" id="hud-nickname">COMANDANTE</div>
+        </div>
+      </div>
+
+      <div id="reticle" class="hidden"><span></span><em id="reticle-label">BLOCCATO</em></div>
+      <div id="scan-prompt" class="hidden">
+        <div class="scan-ring"><i></i></div>
+        <div class="scan-text"><b>OGGETTO SCIENTIFICO</b><span>RALLENTA E TIENI PREMUTO <em>E</em></span></div>
+      </div>
+      <div id="comms" class="comms hidden">
+        <div class="comms-wave"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="comms-body">
+          <span id="comms-from">BASE DI CONTROLLO</span>
+          <p id="comms-text"></p>
+        </div>
+      </div>
+      <div id="toasts"></div>
+      <div id="warnings"></div>
+      <div id="hud-hint"></div>
+      <div id="boss-banner" class="hidden"><span id="boss-title">—</span><i></i></div>
+
+      <div id="cockpit-frame" class="hidden">
+        <div class="cpf-windshield"></div>
+        <div class="cpf-strut left"></div>
+        <div class="cpf-strut right"></div>
+        <div class="cpf-top"></div>
+        <div class="cpf-console">
+          <div class="cpf-holo"><span>NAV</span><b id="cpf-zone">—</b></div>
+          <div class="cpf-holo"><span>VEL</span><b id="cpf-speed">0</b></div>
+          <div class="cpf-holo"><span>TRG</span><b id="cpf-target">—</b></div>
+        </div>
+        <div class="cpf-pillars">
+          <div class="cpf-pillar"><span>SHD</span><div class="cpf-bar"><i id="cpf-shield"></i></div></div>
+          <div class="cpf-pillar"><span>HULL</span><div class="cpf-bar"><i id="cpf-hull"></i></div></div>
+          <div class="cpf-pillar"><span>PWR</span><div class="cpf-bar"><i id="cpf-energy"></i></div></div>
+        </div>
+        <div id="cpf-alert" class="cpf-alert hidden">COLLISIONE IMMINENTE</div>
+        <div class="cpf-reticle"></div>
+      </div>
+
+      <div class="hud-quick">
+        <button class="qbtn" data-action="hud-map" title="Mappa (M)">MAPPA</button>
+        <button class="qbtn" data-action="hud-view" title="Visuale (C)">VISUALE</button>
+        <button class="qbtn" data-action="hud-pause" title="Pausa (ESC)">PAUSA</button>
+      </div>
+    </section>
+
+    <!-- ===================== TOUCH CONTROLS ===================== -->
+    <div id="touch" class="hidden">
+      <div id="joystick"><div class="stick-base"></div><div class="stick-knob"></div></div>
+      <div class="touch-buttons">
+        <button class="tbtn boost" data-touch="boost"><span>IMPULSO</span></button>
+        <button class="tbtn shield" data-touch="shield"><span>SCUDO</span></button>
+        <button class="tbtn ion" data-touch="ion"><span>ION</span></button>
+        <button class="tbtn nuke" data-touch="nuke"><span>NUKE</span></button>
+        <button class="tbtn scan" data-touch="scan"><span>SCAN</span></button>
+        <button class="tbtn accel" data-touch="accel"><span>ACCEL</span></button>
+      </div>
+    </div>
+
+    <!-- ===================== MAP ===================== -->
+    <section id="screen-map" class="screen overlay">
+      <div class="panel wide">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">NAVIGAZIONE · A.D. 2167</div>
+            <h2>MAPPA DELLA MISSIONE</h2>
+          </div>
+          <button class="btn ghost" data-action="close-map">CHIUDI</button>
+        </div>
+        <div class="map-grid">
+          <div class="map-stage"><canvas id="map-canvas"></canvas></div>
+          <div class="map-side">
+            <div class="mc-label">ATTRAVERSAMENTO FASCIA DEGLI ASTEROIDI</div>
+            <div class="map-progress"><i id="map-progress-fill"></i></div>
+            <div class="cp-side-row"><span>PROGRESSO</span><b id="map-progress">0%</b></div>
+            <div class="cp-side-row"><span>SETTORE</span><b id="map-sector">—</b></div>
+            <div class="cp-side-row"><span>POSIZIONE</span><b id="map-position">—</b></div>
+            <div class="cp-side-row"><span>PROSSIMO CHECKPOINT</span><b id="map-next">—</b></div>
+            <div class="cp-side-row"><span>DESTINAZIONE</span><b id="map-dest">ORIGINE DEL SEGNALE</b></div>
+            <div class="map-legend">
+              <div><i class="lg done"></i>CHECKPOINT COMPLETATO</div>
+              <div><i class="lg current"></i>POSIZIONE ATTUALE</div>
+              <div><i class="lg future"></i>OBIETTIVO FUTURO</div>
+              <div><i class="lg danger"></i>ZONA PERICOLOSA</div>
+              <div><i class="lg anomaly"></i>ANOMALIA</div>
+              <div><i class="lg poi"></i>PUNTO DI INTERESSE</div>
+            </div>
+            <div class="mc-note" id="map-note"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ENDING / CINEMATIC ===================== -->
+    <div id="cinematic" class="hidden">
+      <div class="cine-bars"><i></i><i></i></div>
+      <div id="cine-caption" class="cine-caption"></div>
+      <div id="cine-speaker" class="cine-speaker hidden"></div>
+      <button id="cine-skip" class="cine-skip" data-action="skip-cinematic">SALTA ▸</button>
+      <div id="cine-title" class="cine-title hidden">
+        <div class="cine-title-line">LA MISSIONE NON È ANCORA FINITA...</div>
+        <div class="cine-title-sub">CONTINUA NEL PROSSIMO CAPITOLO</div>
+      </div>
+      <div id="cine-hint" class="cine-hint hidden">TOCCA PER CONTINUARE</div>
+    </div>
+
+    <!-- ===================== POST-CREDITS MENU ===================== -->
+    <section id="screen-finale" class="screen">
+      <div class="panel wide">
+        <div class="panel-kicker" id="finale-kicker">CAPITOLO 1 · COMPLETATO</div>
+        <h2 id="finale-title">ORIGINE</h2>
+        <p class="panel-text" id="finale-text"></p>
+        <div class="finale-grid">
+          <div class="finale-stats" id="finale-stats"></div>
+          <div class="finale-actions">
+            <button class="btn primary" data-action="replay-ending">RIVEDI IL FINALE</button>
+            <button class="btn" data-action="finale-archive">ARCHIVIO DELLA MISSIONE</button>
+            <button class="btn" data-action="finale-stats">STATISTICHE FINALI</button>
+            <button class="btn ghost" data-action="finale-menu">TORNA AL MENU PRINCIPALE</button>
+          </div>
+        </div>
+        <div class="chapter2-teaser">
+          <span>CAPITOLO 2</span>
+          <b>IL SEGNALE CONTINUA</b>
+          <em>I salvataggi di questa missione saranno importati nel prossimo capitolo.</em>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== GENERIC MODAL ===================== -->
+    <div id="modal" class="hidden">
+      <div class="panel narrow">
+        <h2 id="modal-title">—</h2>
+        <p id="modal-text" class="panel-text"></p>
+        <div class="panel-actions" id="modal-actions"></div>
+      </div>
+    </div>
+
+  </body>
+</html>
