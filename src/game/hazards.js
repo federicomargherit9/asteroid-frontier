@@ -174,9 +174,9 @@ export class Hazards {
 
   /* ---------------- anomalia ---------------- */
   spawnAnomaly(ship, cb) {
-    const z = ship.pos.z - 900;
+    const z = ship.pos.z - 700;
     const group = new THREE.Group();
-    const radius = 78;
+    const radius = 92;
     const shell = new THREE.Mesh(
       new THREE.SphereGeometry(radius, 26, 18),
       new THREE.MeshBasicMaterial({
@@ -212,7 +212,8 @@ export class Hazards {
     glow.scale.set(radius * 4.4, radius * 4.4, 1);
     group.add(glow);
 
-    const pos = new THREE.Vector3(this.world.centerX(z) + (Math.random() - 0.5) * 45, 0, z);
+    // Centrata sul corridoio di volo: la nave attraversa davvero il campo.
+    const pos = new THREE.Vector3(this.world.centerX(z) + (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 14, z);
     group.position.copy(pos);
     this.group.add(group);
     this.anomalies.push({ group, pos: pos.clone(), radius, age: 0, inside: false, seed: Math.random() * Math.PI * 2 });
@@ -228,13 +229,13 @@ export class Hazards {
       const dy = a.pos.y - pos.y;
       const dz = a.pos.z - pos.z;
       const d = Math.max(1, Math.hypot(dx, dy, dz));
-      const range = a.radius * 1.65;
+      const range = a.radius * 1.9;
       if (d > range) continue;
       const falloff = 1 - d / range;
-      const pulse = 0.62 + 0.38 * Math.sin(performance.now() * 0.0018 + a.seed);
-      const intensity = Math.min(1, falloff * 1.35) * pulse;
+      const pulse = 0.8 + 0.2 * Math.sin(performance.now() * 0.0018 + a.seed);
+      const intensity = Math.min(1, Math.pow(falloff, 0.55) * 1.5) * pulse;
       if (!best || intensity > best.intensity) {
-        best = { intensity, x: dx / d, y: dy / d, anomaly: a };
+        best = { intensity, x: dx / d, y: dy / d, z: dz / d, seed: a.seed, anomaly: a };
       }
     }
     return best;

@@ -13,10 +13,12 @@ const TARGETS = [
 ];
 
 export class FlightSimulator {
-  constructor(canvas, { getBindings } = {}) {
+  constructor(canvas, { getBindings, getProgress, onProgress } = {}) {
     this.canvas = canvas;
     this.ctx = canvas ? canvas.getContext('2d') : null;
     this.getBindings = getBindings || (() => ({}));
+    this.getProgress = getProgress || (() => []);
+    this.onProgress = onProgress || (() => {});
     this.bindings = this.getBindings();
 
     this.dom = {
@@ -38,7 +40,7 @@ export class FlightSimulator {
     this.running = false;
     this.paused = false;
     this.keys = new Set();
-    this.tried = new Set();
+    this.tried = new Set(this.getProgress());
     this.raf = 0;
     this.last = 0;
     this.time = 0;
@@ -63,7 +65,7 @@ export class FlightSimulator {
     const el = this.dom.checklist;
     if (!el) return;
     el.innerHTML = BINDING_ACTIONS.map((a) => `
-      <button class="sim-chip" data-sim-action="${a.id}" title="Prova ${a.label.toLowerCase()}">
+      <button class="sim-chip ${this.tried.has(a.id) ? 'tried' : ''}" data-sim-action="${a.id}" title="Prova ${a.label.toLowerCase()}">
         <span class="sc-label">${a.label}</span>
         <span class="sc-touch">${a.touch}</span>
         <span class="sc-keys"><kbd data-sim-key="${a.id}"></kbd></span>
@@ -193,6 +195,7 @@ export class FlightSimulator {
     this.dom.checklist?.querySelectorAll('.sim-chip').forEach((c) => c.classList.remove('tried', 'active'));
     this.resetState();
     this.syncProgress();
+    this.onProgress([]);
     this.say('SIMULATORE AZZERATO');
   }
 
@@ -257,6 +260,7 @@ export class FlightSimulator {
     this.tried.add(action);
     this.dom.checklist?.querySelector(`[data-sim-action="${action}"]`)?.classList.add('tried');
     this.syncProgress();
+    this.onProgress([...this.tried]);
     if (this.tried.size === BINDING_ACTIONS.length) this.say('TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO');
   }
 

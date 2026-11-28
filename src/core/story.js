@@ -261,7 +261,7 @@ export const SECTORS = ZONES.map((z) => z.name);
 
 export const TUTORIAL = [
   { key: 'move', text: 'A / D — manovra laterale · W / S — salita e discesa' },
-  { key: 'throttle', text: 'SHIFT — accelera · CTRL — rallenta · SPAZIO — impulso' },
+  { key: 'throttle', text: 'SHIFT — accelera · Z / B — rallenta · SPAZIO — impulso' },
   { key: 'boost', text: 'L\'impulso consuma energia. Si ricarica con i cristalli e nel tempo.' },
   { key: 'scan', text: 'Avvicinati a un asteroide scientifico, rallenta e tieni premuto E' },
   { key: 'ion', text: 'F — cannone ionizzante · G — carica nucleare (munizioni limitate)' },
@@ -326,7 +326,7 @@ export const CONTROLS_PC = [
   ['A / D', 'manovra laterale'],
   ['W / S', 'salita / discesa'],
   ['SHIFT', 'accelera'],
-  ['CTRL', 'rallenta'],
+  ['Z / B', 'rallenta'],
   ['SPAZIO', 'impulso'],
   ['F', 'cannone ionizzante'],
   ['G', 'carica nucleare'],

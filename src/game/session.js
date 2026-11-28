@@ -3,6 +3,7 @@
    ========================================================= */
 import * as THREE from 'three';
 import { ZONES, fmt, RESOURCE_NAMES, LOGS, SCIENCE } from '../core/story.js';
+import { keyLabel } from '../core/bindings.js';
 import { Effects } from './effects.js';
 import { World } from './world.js';
 import { Hazards } from './hazards.js';
@@ -56,6 +57,8 @@ export class GameSession {
     this.droneAlerted = false;
     this.anomalyIntensity = 0;
     this.resumeDistance = 0;
+    this.docking = false;
+    this._stationTarget = null;
     this.hideWorld();
     this.hud.hide();
   }
@@ -88,6 +91,8 @@ export class GameSession {
     this.midCheckpointDone = false;
     this.droneAlerted = false;
     this.anomalyIntensity = 0;
+    this.docking = false;
+    this._stationTarget = null;
     this.msgCooldown = 0;
     this.objective = this.zone.objective;
     this.nextCheckpointName = this.zone.checkpoint.name;
@@ -218,25 +223,89 @@ export class GameSession {
     }
   }
 
+  /** Contatto virtuale per la stazione di fine settore (attracco). */
+  stationTarget() {
+    const station = this.world.station;
+    if (!station) return null;
+    if (!this._stationTarget || this._stationTarget.mesh !== station) {
+      this._stationTarget = {
+        mesh: station,
+        type: 'station',
+        isStation: true,
+        name: this.zone.checkpoint.name,
+        alive: true,
+        sci: false,
+        big: false,
+        scanned: false,
+      };
+    }
+    return this._stationTarget;
+  }
+
+  targetLabel(target) {
+    if (!target) return { kind: '—', name: '—', action: '' };
+    if (target.isStation) {
+      return { kind: 'ATTRAZZO', name: target.name || 'STAZIONE', action: 'R · ATTRAZZO ASSISTITO' };
+    }
+    if (target.type === 'drone') {
+      return { kind: 'OSTILE', name: 'DRONE SENTINELLA', action: 'T · CAMBIA CONTATTO' };
+    }
+    if (target.sci) {
+      const entry = SCIENCE.find((s) => s.id === target.scanId);
+      return { kind: 'SCIENZA', name: entry?.title || 'CORPO SCIENTIFICO', action: 'R · AVVICINA · E · SCANSIONA' };
+    }
+    if (target.big) {
+      return { kind: 'ROCCIA', name: 'ASTEROIDE MAGGIORE', action: 'R · ORBITA ASSISTITA' };
+    }
+    return { kind: 'CONTATTO', name: 'DETRITO', action: 'T · CAMBIA CONTATTO' };
+  }
+
+  /** Contatti selezionabili dal radar e con T. */
+  radarTargets() {
+    const list = [];
+    if (this.hazards.drone?.alive) list.push(this.hazards.drone);
+    list.push(...this.world.sciTargets.filter((a) => a.alive && !a.scanned));
+    list.push(...this.world.obstacles.filter((a) => a.alive && a.big && a.type !== 'drone'));
+    const station = this.stationTarget();
+    if (station) list.push(station);
+    return list;
+  }
+
+  targetInfo() {
+    const target = this.selectedTarget;
+    if (!target || target.alive === false) return null;
+    const label = this.targetLabel(target);
+    return {
+      ...label,
+      distance: target.mesh ? target.mesh.position.distanceTo(this.ship.pos) : 0,
+    };
+  }
+
   setSelected(target) {
-    this.selectedTarget = target && target.alive !== false ? target : null;
+    const next = target && target.alive !== false ? target : null;
+    if (this.ship.approachTarget && this.ship.approachTarget !== next) {
+      this.ship.clearApproach();
+      this.approachActive = false;
+    }
+    this.selectedTarget = next;
     if (!this.selectedTarget) return;
+    const label = this.targetLabel(this.selectedTarget);
     if (this.selectedTarget.type === 'drone') {
       this.say('ORION', 'Contatto selezionato. Sto tracciando la rotta del drone sul radar.', 4.5, 1);
       this.hud.toast('DRONE SELEZIONATO · T PER CAMBIARE CONTATTO', 'warn', 2.2);
+    } else if (this.selectedTarget.isStation) {
+      this.hud.toast('STAZIONE SELEZIONATA · R PER L\'ATTRAZZO ASSISTITO', 'good', 2.8);
+      this.say('ORION', 'Stazione selezionata. R avvia l\'attracco assistito: riduco la spinta e allineo la nave.', 4.5, 1);
     } else if (this.selectedTarget.sci) {
-      this.say('BASE DI CONTROLLO', 'Corpo scientifico selezionato. R per l\'avvicinamento assistito, E per la scansione.', 5, 1);
-      this.hud.toast('OBIETTIVO SCIENTIFICO SELEZIONATO', 'good', 2.2);
+      this.say('BASE DI CONTROLLO', 'Corpo scientifico selezionato. R per l\'avvicinamento assistito e l\'orbita, E per la scansione.', 5, 1);
+      this.hud.toast(`${label.name.toUpperCase()} · R AVVICINA · E SCANSIONA`, 'good', 2.6);
     } else {
-      this.hud.toast('BERSAGLIO SELEZIONATO', '', 1.6);
+      this.hud.toast(`${label.name} SELEZIONATO · R PER L'ORBITA`, '', 2);
     }
   }
 
   cycleTarget() {
-    const candidates = [];
-    if (this.hazards.drone?.alive) candidates.push(this.hazards.drone);
-    candidates.push(...this.world.sciTargets.filter((a) => a.alive && !a.scanned));
-    candidates.push(...this.world.obstacles.filter((a) => a.alive && a.big && a.type !== 'drone'));
+    const candidates = this.radarTargets();
     if (!candidates.length) {
       this.hud.toast('NESSUN CONTATTO UTILE SUL RADAR', 'warn', 1.8);
       return;
@@ -250,24 +319,38 @@ export class GameSession {
     const range = this.state.radarRange();
     const wx = this.ship.pos.x + nx * range;
     const wz = this.ship.pos.z + ny * range;
-    const candidates = [
-      ...(this.hazards.drone?.alive ? [this.hazards.drone] : []),
-      ...this.world.sciTargets.filter((a) => a.alive && !a.scanned),
-      ...this.world.obstacles.filter((a) => a.alive && a.type !== 'drone'),
-    ];
+    const candidates = this.radarTargets();
     let best = null;
-    let bestD = range * 0.22;
+    let bestD = Math.max(58, range * 0.17);
     for (const a of candidates) {
       const d = Math.hypot(a.mesh.position.x - wx, a.mesh.position.z - wz);
       if (d < bestD) { bestD = d; best = a; }
     }
     if (best) this.setSelected(best);
+    else this.hud.toast('NESSUN CONTATTO IN QUEL PUNTO · T PER CICLARE', 'warn', 1.6);
   }
 
   toggleApproach() {
-    const target = this.selectedTarget;
-    if (!target || !target.sci || target.scanned) {
-      this.hud.toast('SELEZIONA UN CORPO SCIENTIFICO SUL RADAR', 'warn', 2.2);
+    let target = this.selectedTarget;
+    if (!target || target.alive === false || (target.sci && target.scanned)) {
+      const range = this.state.radarRange();
+      const nearest = this.world.sciTargets
+        .filter((a) => a.alive && !a.scanned)
+        .sort((a, b) => a.mesh.position.distanceTo(this.ship.pos) - b.mesh.position.distanceTo(this.ship.pos))[0];
+      if (nearest && nearest.mesh.position.distanceTo(this.ship.pos) < range * 1.8) {
+        target = nearest;
+        this.selectedTarget = nearest;
+      }
+    }
+    if (!target || target.alive === false) {
+      const station = this.stationTarget();
+      if (station && station.mesh.position.distanceTo(this.ship.pos) < 700) {
+        target = station;
+        this.selectedTarget = station;
+      }
+    }
+    if (!target) {
+      this.hud.toast('SELEZIONA UN CONTATTO SUL RADAR · CLIC O T · POI R', 'warn', 2.6);
       return;
     }
     if (this.ship.approachTarget === target) {
@@ -278,8 +361,13 @@ export class GameSession {
     }
     this.ship.setApproach(target);
     this.approachActive = true;
-    this.hud.toast('AVVICINAMENTO ASSISTITO · MODALITÀ MANOVRA', 'good', 2.6);
-    this.say('ORION', 'Avvicinamento assistito attivo. Riduco la spinta e correggo la rotta. Si fermi a distanza di sicurezza per la scansione.', 4.5, 1);
+    if (target.isStation) {
+      this.hud.toast('ATTRAZZO ASSISTITO · ALLINEAMENTO IN CORSO', 'good', 2.8);
+      this.say('ORION', 'Attracco assistito attivo. Riduco la spinta, correggo l\'assetto e porto la nave in prossimità della stazione.', 4.5, 1);
+    } else {
+      this.hud.toast('AVVICINAMENTO ASSISTITO · ORBITA A DISTANZA DI SCANSIONE', 'good', 2.8);
+      this.say('ORION', 'Avvicinamento assistito attivo. Correggo la rotta e, a distanza di sicurezza, mantengo l\'orbita per la scansione.', 4.5, 1);
+    }
   }
 
   toggleCockpit() {
@@ -292,6 +380,23 @@ export class GameSession {
     });
     this.hud.toast(this.cockpit ? 'VISUALE COCKPIT' : 'VISUALE ESTERNA', '', 1.5);
     this.snapCamera();
+  }
+
+  /** Attracco assistito alla stazione di fine settore. */
+  handleApproachDocking() {
+    const target = this.ship.approachTarget;
+    if (!target || !target.isStation || this.docking || this.checkpointActive) return;
+    const distance = target.mesh.position.distanceTo(this.ship.pos);
+    if (distance > 64) return;
+    this.docking = true;
+    this.ship.clearApproach();
+    this.approachActive = false;
+    this.ship.speed = 0;
+    this.hud.bossBanner('ATTRAZZO COMPLETATO', 3);
+    this.hud.toast(`${this.zone.checkpoint.name} · ATTRAZZO COMPLETATO`, 'good', 3.4);
+    this.say('BASE DI CONTROLLO', 'Attracco completato, comandante {name}. La stazione è agganciata: trasferisco i dati e preparo il settore successivo.', 6, 2);
+    this.audio.sfx('checkpoint');
+    this.reachCheckpoint();
   }
 
   fireNuke() {
@@ -344,6 +449,7 @@ export class GameSession {
       halfW: 158,
       halfH: 88,
     });
+    this.handleApproachDocking();
 
     this.world.update(dt, this.ship, {
       onPickup: (type, pos) => this.onPickup(type, pos),
@@ -551,22 +657,23 @@ export class GameSession {
     const distance = target.mesh.position.distanceTo(this.ship.pos);
     const approach = this.ship.approachTarget === target;
     this.approachActive = approach;
-    const slow = this.ship.speed < this.state.cruiseSpeed() * 1.06 || approach;
+    const slow = approach || this.ship.speed < this.state.cruiseSpeed() * 1.16;
 
-    if (distance > 70) {
+    if (distance > 90) {
       this.ship.scanning = false;
       this.scanProgress = Math.max(0, this.scanProgress - dt * 0.7);
       this.scanHint = approach
         ? `AVVICINAMENTO ASSISTITO · ${(distance / 100).toFixed(1)} KM`
-        : 'SELEZIONA CON T · AVVICINATI CON R · SCANSIONE CON E';
+        : 'SELEZIONA CON T O CLIC SUL RADAR · AVVICINATI CON R';
       this.hud.hint(approach ? 'Avvicinamento assistito in corso' : 'Corpo scientifico fuori portata: R per avvicinarti', 2);
       return;
     }
 
     if (!slow) {
+      const brakeKey = keyLabel(this.input.codesFor('brake')[0] || 'KeyZ');
       this.ship.scanning = false;
-      this.scanHint = 'RALLENTA CON CTRL PER LA SCANSIONE';
-      this.hud.hint('Rallenta in modalità manovra per avviare la scansione scientifica', 2);
+      this.scanHint = `RALLENTA CON ${brakeKey} PER LA SCANSIONE`;
+      this.hud.hint(`Rallenta in modalità manovra (${brakeKey}) per avviare la scansione scientifica`, 2);
       this.scanProgress = Math.max(0, this.scanProgress - dt);
       return;
     }
@@ -673,7 +780,7 @@ export class GameSession {
     const steps = [
       { t: 2, action: 'left', text: 'A / D per la manovra laterale. W / S per salire e scendere.' },
       { t: 12, action: 'accelerate', text: 'SHIFT attiva la modalità EMERGENZA e accelera. La crociera resta moderata.' },
-      { t: 24, action: 'brake', text: 'CTRL passa alla modalità MANOVRA: velocità ridotta e controlli più precisi.' },
+      { t: 24, action: 'brake', text: 'Z passa alla modalità MANOVRA: velocità ridotta e controlli più precisi.' },
       { t: 38, action: 'boost', text: 'SPAZIO è la manovra evasiva: impulso breve, consuma energia.' },
       { t: 54, action: 'target', text: 'T seleziona i contatti sul radar. Il radar è cliccabile anche con il mouse.' },
       { t: 70, action: 'approach', text: 'Su un asteroide scientifico, R avvia l\'avvicinamento assistito.' },
@@ -696,6 +803,7 @@ export class GameSession {
     if (this.hazards.salvage) this.objective = 'Raggiungi il beacon di recupero prima che si spenga';
     else if (this.ship.approachTarget) this.objective = 'Avvicinamento assistito — raggiungi la distanza di scansione';
     else if (this.anomalyIntensity > 0.12) this.objective = 'Campo gravitazionale instabile — Q per stabilizzare';
+    else if (this.world.station && this.world.station.position.distanceTo(this.ship.pos) < 620) this.objective = `${this.zone.checkpoint.name} — R per l'attracco assistito`;
     else if (this.scanTarget) this.objective = 'Corpo scientifico rilevato — rallenta e scansiona';
     else if (this.world.scanTarget === null && this.ship.distance > this.zone.length * 0.15 && this.ship.distance < this.zone.length * 0.9) {
       this.objective = this.zone.objective;
@@ -863,9 +971,10 @@ export class GameSession {
       cam.rotateZ(ship.bank * 0.22);
       fov = 76;
     } else {
+      const anomaly = this.anomalyIntensity || 0;
       const desired = new THREE.Vector3(
-        ship.pos.x * 0.82,
-        ship.pos.y + 7.4 + ship.vy * 0.02,
+        ship.pos.x * 0.82 + Math.sin(performance.now() * 0.011) * anomaly * 3.1,
+        ship.pos.y + 7.4 + ship.vy * 0.02 + Math.cos(performance.now() * 0.013) * anomaly * 2.6,
         ship.pos.z + 24.5,
       );
       cam.position.lerp(desired, Math.min(1, dt * 6.5));

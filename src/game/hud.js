@@ -21,15 +21,35 @@ export class HUD {
       'damage-state', 'sensor-panel', 'sensor-text', 'sensor-phase',
       'anomaly-panel', 'anomaly-bar', 'anomaly-val', 'anomaly-state',
       'tutorial-guide', 'tutorial-key', 'tutorial-text', 'tutorial-keys', 'scan-fill',
+      'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint',
     ];
     ids.forEach((id) => { this.el[id] = document.getElementById(id); });
     this.radarCtx = this.el.radar?.getContext('2d') || null;
     this.el.radar?.addEventListener('pointerdown', (ev) => {
-      if (!this.lastSession) return;
+      const session = this.lastSession;
+      if (!session) return;
       const r = this.el.radar.getBoundingClientRect();
-      const nx = ((ev.clientX - r.left) / r.width - 0.5) * 2;
-      const ny = ((ev.clientY - r.top) / r.height - 0.5) * 2;
-      this.lastSession.selectRadarAt(nx, ny);
+      const px = ((ev.clientX - r.left) / r.width) * 180;
+      const py = ((ev.clientY - r.top) / r.height) * 180;
+      const nx = (px / 180 - 0.5) * 2;
+      const ny = (py / 180 - 0.5) * 2;
+      // Il radar disegna i contatti fuori portata sul bordo: il confronto
+      // avviene in pixel, così anche quei punti restano selezionabili.
+      const range = session.state.radarRange();
+      const k = 82 / range;
+      const ship = session.ship;
+      let best = null;
+      let bestD = 20;
+      for (const t of session.radarTargets()) {
+        let dx = (t.mesh.position.x - ship.pos.x) * k;
+        let dy = (t.mesh.position.z - ship.pos.z) * k;
+        const d = Math.hypot(dx, dy);
+        if (d > 82) { dx = (dx / d) * 82; dy = (dy / d) * 82; }
+        const dist = Math.hypot(90 + dx - px, 90 + dy - py);
+        if (dist < bestD) { bestD = dist; best = t; }
+      }
+      if (best) session.setSelected(best);
+      else session.selectRadarAt(nx, ny);
     });
     this.radarAngle = 0;
     this.cache = {};
@@ -384,6 +404,22 @@ export class HUD {
       this.setScan(false);
     }
 
+    // contatto selezionato (radar o T) con azioni disponibili
+    const info = session.targetInfo?.();
+    if (!info) {
+      this.el['target-panel']?.classList.add('hidden');
+    } else {
+      this.el['target-panel']?.classList.remove('hidden');
+      if (this.el['tp-kind']) this.el['tp-kind'].textContent = info.kind;
+      if (this.el['tp-name']) this.el['tp-name'].textContent = info.name;
+      if (this.el['tp-dist']) {
+        this.el['tp-dist'].textContent = info.distance < 1000
+          ? `${Math.round(info.distance)} U`
+          : `${(info.distance / 100).toFixed(1)} KM`;
+      }
+      if (this.el['tp-hint']) this.el['tp-hint'].textContent = info.action;
+    }
+
     // danno, sensori e anomalia
     this.setDamageState(ship.hitFlash > 0 ? ship.lastImpact?.tier : null, hullPct);
     this.setSensorContact(session.hazards.droneContact);
@@ -557,6 +593,13 @@ export class HUD {
         ctx.beginPath();
         ctx.arc(px, py, 5, 0, Math.PI * 2);
         ctx.stroke();
+        if (selected?.isStation) {
+          ctx.strokeStyle = '#55e6a5';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(px, py, 9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
     }
 

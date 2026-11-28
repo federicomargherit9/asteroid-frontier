@@ -179,7 +179,7 @@ export class World {
   setQuality(q) {
     this.quality = q;
     this.viewDistance = q === 'low' ? 560 : q === 'medium' ? 720 : 900;
-    this.maxActive = q === 'low' ? 80 : q === 'medium' ? 115 : 155;
+    this.maxActive = q === 'low' ? 95 : q === 'medium' ? 140 : 195;
     this.densityFactor = q === 'low' ? 0.62 : q === 'medium' ? 0.82 : 1;
   }
 
@@ -202,7 +202,7 @@ export class World {
     });
 
     this.asteroidPool = [];
-    for (let i = 0; i < 160; i += 1) {
+    for (let i = 0; i < 215; i += 1) {
       const mesh = new THREE.Mesh(this.smallGeos[i % this.smallGeos.length], this.rockMat);
       mesh.visible = false;
       this.asteroidGroup.add(mesh);
@@ -385,7 +385,10 @@ export class World {
 
   spawnSlice(z) {
     const zone = this.zone;
-    const count = Math.max(1, Math.round(zone.density * 0.7 * this.densityFactor * (0.7 + Math.random() * 0.6)));
+    // Onde di densità: tratti molto popolati alternati a corridoi più aperti.
+    const wave = 0.55 + 1.75 * (0.5 + 0.5 * Math.sin(z * 0.0036 + (this.zoneIdx || 0) * 2.1));
+    const surge = Math.random() < 0.09 ? 1.9 : 1;
+    const count = Math.max(1, Math.round(zone.density * 0.95 * this.densityFactor * wave * surge * (0.78 + Math.random() * 0.5)));
     for (let i = 0; i < count; i += 1) {
       if (this.obstacles.length >= this.maxActive) return;
       const x = this.centerX(z) + (Math.random() * 2 - 1) * 168;
@@ -398,8 +401,8 @@ export class World {
       if (ast) ast.vel.z = -(Math.random() * 12);
     }
 
-    // cluster di asteroidi
-    if (Math.random() < 0.12) {
+    // cluster di asteroidi (piú frequenti nei tratti densi)
+    if (Math.random() < 0.12 + (wave > 1.5 ? 0.16 : 0)) {
       const cx = this.centerX(z) + (Math.random() - 0.5) * 120;
       const cy = (Math.random() - 0.5) * 60;
       for (let i = 0; i < 5; i += 1) {

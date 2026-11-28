@@ -2,7 +2,7 @@
    PERSISTENT GAME STATE — salvataggi, potenziamenti, risorse
    ========================================================= */
 import { ZONES, TOTAL_CHECKPOINTS } from './story.js';
-import { DEFAULT_BINDINGS, cloneBindings } from './bindings.js';
+import { DEFAULT_BINDINGS, BINDING_ACTIONS, cloneBindings } from './bindings.js';
 
 export const SAVE_KEY = 'asteroid-frontier-save-v1';
 
@@ -101,6 +101,7 @@ const DEFAULT_SAVE = () => ({
   manualSeen: false,
   midCheckpoint: null,
   commsLog: [],
+  training: { tried: [] },
 });
 
 function deepMerge(base, extra) {
@@ -128,11 +129,34 @@ export class GameState {
         const parsed = JSON.parse(raw);
         this.data = deepMerge(DEFAULT_SAVE(), parsed);
       }
+      this.migrateBindings();
     } catch (err) {
       console.warn('Salvataggio non leggibile, uso un nuovo profilo.', err);
       this.data = DEFAULT_SAVE();
     }
     return this.data;
+  }
+
+  /**
+   * Rimuove i tasti Ctrl dalle associazioni salvate: combinarli con altri
+   * tasti apriva scorciatoie del browser (Ctrl+F, Ctrl+R) durante il volo.
+   */
+  migrateBindings() {
+    const b = this.data?.settings?.bindings;
+    if (!b) return;
+    let changed = false;
+    let removedCtrl = false;
+    for (const [action, codes] of Object.entries(b)) {
+      if (!Array.isArray(codes)) continue;
+      const clean = codes.filter((c) => typeof c === 'string' && !c.startsWith('Control'));
+      if (clean.length !== codes.length) { b[action] = clean; changed = true; removedCtrl = true; }
+      if (!clean.length) { b[action] = [...(DEFAULT_BINDINGS[action] || [])]; changed = true; }
+    }
+    if (removedCtrl && Array.isArray(b.brake) && !b.brake.includes('KeyB')) {
+      b.brake.push('KeyB');
+      changed = true;
+    }
+    if (changed) this.save();
   }
 
   save() {
@@ -174,6 +198,18 @@ export class GameState {
     const mid = this.data.midCheckpoint;
     if (!mid || mid.zone !== zone) return 0;
     return Math.max(0, Math.min(ZONES[zone].length - 50, mid.distance || 0));
+  }
+
+  /* ---------- addestramento ---------- */
+  trainingTried() {
+    const list = this.data.training?.tried;
+    return Array.isArray(list) ? list.filter((id) => BINDING_ACTIONS.some((a) => a.id === id)) : [];
+  }
+
+  saveTrainingTried(list) {
+    const valid = BINDING_ACTIONS.map((a) => a.id);
+    this.data.training = { tried: [...new Set(list)].filter((id) => valid.includes(id)) };
+    this.save();
   }
 
   reset() {

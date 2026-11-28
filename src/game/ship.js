@@ -254,7 +254,8 @@ export class Ship {
   applyCosmetics(cos) { this.model.userData.applyCosmetics?.(cos); }
 
   setApproach(target) {
-    this.approachTarget = target && target.alive && !target.scanned ? target : null;
+    const valid = target && !target.scanned && (target.isStation || target.alive !== false);
+    this.approachTarget = valid ? target : null;
     this.approachDistance = this.approachTarget
       ? this.approachTarget.mesh.position.distanceTo(this.pos)
       : Infinity;
@@ -294,18 +295,30 @@ export class Ship {
       const p = approach.mesh.position;
       const dx = p.x - this.pos.x;
       const dy = p.y - this.pos.y;
-      this.approachDistance = Math.hypot(dx, dy, p.z - this.pos.z);
-      steerX = Math.max(-1, Math.min(1, dx / 34));
-      steerY = Math.max(-1, Math.min(1, dy / 28));
-      target = this.approachDistance > 240
-        ? st.cruiseSpeed() * 1.15
+      const dz = p.z - this.pos.z;
+      this.approachDistance = Math.hypot(dx, dy, dz);
+      const flat = Math.hypot(dx, dy);
+      // In prossimità del corpo la rotta diventa un'orbita: componente
+      // tangenziale costante e correzione radiale verso il raggio di sicurezza.
+      if (this.approachDistance < 150 && flat > 1) {
+        const nx = dx / flat;
+        const ny = dy / flat;
+        const radial = (flat - 52) / 46;
+        steerX = Math.max(-1, Math.min(1, nx * radial - ny * 0.92));
+        steerY = Math.max(-1, Math.min(1, ny * radial + nx * 0.92));
+      } else {
+        steerX = Math.max(-1, Math.min(1, dx / 34));
+        steerY = Math.max(-1, Math.min(1, dy / 28));
+      }
+      target = this.approachDistance > 280
+        ? st.cruiseSpeed() * 1.5
         : this.approachDistance > 120
-          ? st.maneuverSpeed() * 1.45
-          : this.approachDistance > 46
-            ? st.maneuverSpeed() * 0.65
+          ? st.maneuverSpeed() * 1.9
+          : this.approachDistance > 62
+            ? st.maneuverSpeed() * 0.85
             : 0;
       maneuver = true;
-      if (this.approachDistance <= 46) this.speed = Math.max(0, this.speed - 26 * dt);
+      if (this.approachDistance < 130) this.speed = Math.max(0, this.speed - 32 * dt);
     }
 
     if (ctrl.emergency && !maneuver) target = st.maxSpeed();
@@ -323,12 +336,13 @@ export class Ship {
       this.boostCharge = Math.min(100, this.boostCharge + 10 * dt);
     }
 
-    const approachStopped = !!approach && this.approachDistance <= 46;
+    const approachStopped = !!approach && this.approachDistance <= 62;
     this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.9 : maneuver ? 3.2 : 2.1));
     this.speed = Math.max(approachStopped ? 0 : st.minSpeed() * 0.7, this.speed);
 
     /* ---- manovra ---- */
-    const precision = this.mode === 'maneuver' ? 1.3 : this.mode === 'emergency' ? 0.72 : 1;
+    const basePrecision = this.mode === 'maneuver' ? 1.3 : this.mode === 'emergency' ? 0.72 : 1;
+    const precision = basePrecision * (1 - 0.5 * (this.anomalyIntensity || 0) * (this.stabilizing ? 0.12 : 1));
     const strafe = st.strafeMax() * precision * (this.instability > 0 ? 0.62 : 1);
     const response = Math.min(1, dt * (6.2 + st.level('maneuver') * 0.3) * precision);
     this.vx += (steerX * strafe - this.vx) * response;
@@ -343,14 +357,31 @@ export class Ship {
     this.anomalyIntensity = anomaly?.intensity || 0;
     this.stabilizing = !!(ctrl.stabilize && this.energy > 1 && this.anomalyIntensity > 0.03);
     if (this.anomalyIntensity > 0.03) {
-      const damp = this.stabilizing ? 0.16 : 1;
-      this.vx += (anomaly.x || 0) * this.anomalyIntensity * 46 * dt * damp;
-      this.vy += (anomaly.y || 0) * this.anomalyIntensity * 38 * dt * damp;
-      this.vx += (Math.random() - 0.5) * 26 * dt * this.anomalyIntensity * damp;
-      this.vy += (Math.random() - 0.5) * 22 * dt * this.anomalyIntensity * damp;
-      this.instability = Math.max(this.instability, this.anomalyIntensity * 0.9);
-      if (this.stabilizing) this.energy = Math.max(0, this.energy - 15 * dt);
-      this.engine.addShake(0.01 * this.anomalyIntensity * (this.stabilizing ? 0.35 : 1));
+      const damp = this.stabilizing ? 0.1 : 1;
+      const now = performance.now();
+      const seed = anomaly.seed || 0;
+      const nx = anomaly.x || 0;
+      const ny = anomaly.y || 0;
+      const nz = typeof anomaly.z === 'number' ? anomaly.z : 0;
+      const swirl = Math.sin(now * 0.0019 + seed);
+      // Spinta laterale forte e tangenziale: anche centrando il campo la nave
+      // deriva, ruota e perde precisione finché Q non la stabilizza.
+      this.vx += (nx * 175 - nz * 140 * swirl + (Math.random() - 0.5) * 190) * this.anomalyIntensity * dt * damp;
+      this.vy += (ny * 155 + Math.sin(now * 0.0023 + seed) * 140 + (Math.random() - 0.5) * 165) * this.anomalyIntensity * dt * damp;
+      // Corrente del campo: trascina la nave anche se il pilota controsterza.
+      this.vx += Math.cos(now * 0.0013 + seed) * 240 * this.anomalyIntensity * dt * damp;
+      this.vy += Math.sin(now * 0.0017 + seed) * 240 * this.anomalyIntensity * dt * damp;
+      this.pos.x += Math.cos(now * 0.0011 + seed * 1.7) * 16 * this.anomalyIntensity * dt * damp;
+      this.pos.y += Math.sin(now * 0.0015 + seed * 1.3) * 13 * this.anomalyIntensity * dt * damp;
+      this.vx += (Math.random() - 0.5) * 34 * dt * this.instability;
+      this.vy += (Math.random() - 0.5) * 28 * dt * this.instability;
+      this.instability = Math.max(this.instability, this.anomalyIntensity * 1.15);
+      if (this.stabilizing) {
+        this.vx *= Math.max(0, 1 - dt * 5.5);
+        this.vy *= Math.max(0, 1 - dt * 5.5);
+        this.energy = Math.max(0, this.energy - 18 * dt);
+      }
+      this.engine.addShake(0.045 * this.anomalyIntensity * (this.stabilizing ? 0.2 : 1));
     }
 
     this.pos.x += this.vx * dt;
@@ -389,8 +420,8 @@ export class Ship {
 
     this.model.position.copy(this.pos);
     this.model.position.y += Math.sin(performance.now() * 0.0016) * 0.25;
-    this.model.rotation.z = this.bank;
-    this.model.rotation.x = this.pitchVis;
+    this.model.rotation.z = this.bank + Math.sin(performance.now() * 0.0037) * this.anomalyIntensity * 0.22;
+    this.model.rotation.x = this.pitchVis + Math.cos(performance.now() * 0.0041) * this.anomalyIntensity * 0.12;
     this.model.rotation.y = this.bank * 0.12;
 
     const speedRatio = Math.min(1.4, this.speed / Math.max(1, st.maxSpeed()));

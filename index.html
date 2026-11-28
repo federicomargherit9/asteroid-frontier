@@ -34,6 +34,7 @@
           <nav class="menu-nav">
             <button class="mbtn primary" data-action="new-game"><span>NUOVA MISSIONE</span><i>01</i></button>
             <button class="mbtn" data-action="continue"><span>CONTINUA</span><i id="menu-continue-info">—</i></button>
+            <button class="mbtn" data-action="menu-manual"><span>MANUALE &amp; ADDESTRAMENTO</span><i>02</i></button>
             <button class="mbtn" data-action="chapters"><span>CAPITOLI</span><i>03</i></button>
             <button class="mbtn" data-action="hangar"><span>HANGAR</span><i>04</i></button>
             <button class="mbtn" data-action="archive"><span>ARCHIVIO SCIENTIFICO</span><i>05</i></button>
@@ -120,13 +121,13 @@
           <div class="manual-section-title">TRE MODALITÀ DI NAVIGAZIONE</div>
           <div class="mode-cards">
             <div class="mode-card"><b>CROCIERA</b><span>Velocità moderata, assetto stabile. Ideale per ascoltare la base e osservare lo spazio.</span></div>
-            <div class="mode-card"><b>MANOVRA</b><span>CTRL riduce la spinta: controlli più precisi per avvicinarsi, scansionare e attraversare detriti.</span></div>
+            <div class="mode-card"><b>MANOVRA</b><span>Z (o B) riduce la spinta: controlli più precisi per avvicinarsi, orbitare, scansionare e attraversare detriti.</span></div>
             <div class="mode-card"><b>EMERGENZA</b><span>SHIFT accelera, SPAZIO attiva l'impulso evasivo. Più velocità, meno precisione, più rischio.</span></div>
           </div>
         </div>
         <div class="manual-section">
           <div class="manual-section-title">MODALITÀ ESPLORAZIONE SCIENTIFICA</div>
-          <p class="panel-text">Seleziona un corpo con l'alone ciano dal radar (<b>T</b> o clic sul radar), premi <b>R</b> per l'avvicinamento assistito, lascia che la nave si stabilizzi a distanza di sicurezza e tieni premuto <b>E</b> per la scansione. La barra di avanzamento conferma l'acquisizione dei dati.</p>
+          <p class="panel-text">Clicca (o tocca) un contatto sul radar per selezionarlo: il pannello <b>CONTATTO SELEZIONATO</b> mostra nome e distanza. In alternativa <b>T</b> cicla i contatti utili. Premi <b>R</b> per l'avvicinamento assistito: la nave riduce la spinta, corregge la rotta e, arrivata a distanza di sicurezza, inizia a orbitare attorno al corpo. Tieni premuto <b>E</b> per la scansione. Alla stazione di fine settore, <b>R</b> avvia l'attracco assistito.</p>
         </div>
         <div class="manual-section sim-section">
           <div class="manual-section-title">SIMULATORE DI VOLO — ADDESTRAMENTO</div>
@@ -405,6 +406,7 @@
         <div class="hud-block hud-radar">
           <div class="hud-label-row"><span class="hud-label">RADAR</span><span id="hud-radar-range">—</span></div>
           <canvas id="radar" width="180" height="180"></canvas>
+          <div class="radar-hint">CLICCA UN CONTATTO · T CICLA</div>
         </div>
       </div>
 
@@ -431,6 +433,11 @@
       </div>
 
       <div id="reticle" class="hidden"><span></span><em id="reticle-label">BLOCCATO</em></div>
+      <div id="target-panel" class="hidden">
+        <div class="tp-head"><span>CONTATTO SELEZIONATO</span><b id="tp-kind">—</b></div>
+        <div class="tp-name" id="tp-name">—</div>
+        <div class="tp-foot"><b id="tp-dist">—</b><span id="tp-hint">R · AVVICINA</span></div>
+      </div>
       <div id="scan-prompt" class="hidden">
         <div class="scan-ring"><i></i></div>
         <div class="scan-text"><b>OGGETTO SCIENTIFICO</b><span>RALLENTA E TIENI PREMUTO <em>E</em></span><div class="scan-bar"><i id="scan-fill"></i></div></div>

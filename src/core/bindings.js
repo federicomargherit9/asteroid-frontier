@@ -8,7 +8,7 @@ export const DEFAULT_BINDINGS = {
   up: ['KeyW', 'ArrowUp'],
   down: ['KeyS', 'ArrowDown'],
   accelerate: ['ShiftLeft', 'ShiftRight'],
-  brake: ['ControlLeft', 'ControlRight', 'KeyZ'],
+  brake: ['KeyZ', 'KeyB'],
   boost: ['Space'],
   shield: ['KeyX'],
   ion: ['KeyF'],

@@ -34,7 +34,11 @@ const session = new GameSession({
 const hangar = new Hangar(gameState, handleHangarChange);
 const mapView = new MapView();
 const cinematics = new Cinematics(engine);
-const simulator = new FlightSimulator(document.getElementById('sim-canvas'), { getBindings: () => bindings() });
+const simulator = new FlightSimulator(document.getElementById('sim-canvas'), {
+  getBindings: () => bindings(),
+  getProgress: () => gameState.trainingTried(),
+  onProgress: (list) => gameState.saveTrainingTried(list),
+});
 
 /* ---------------- stato UI ---------------- */
 let mode = 'boot';
@@ -127,7 +131,8 @@ function renderManual() {
 
   const start = $('manual-start');
   if (start) {
-    start.textContent = manualPreLaunch ? 'INIZIA LA MISSIONE' : 'RIPRENDI IL VOLO';
+    const inFlight = manualReturn === 'playing' && session.active;
+    start.textContent = manualPreLaunch ? 'INIZIA LA MISSIONE' : inFlight ? 'RIPRENDI IL VOLO' : 'TORNA AL MENU';
     start.dataset.action = manualPreLaunch ? 'manual-start' : 'close-manual';
   }
   const touchBtn = document.querySelector('[data-action="manual-touch"]');
@@ -202,6 +207,9 @@ function applyCapturedBinding(code) {
   input.enabled = true;
   if (!action) return;
   if (code === 'Escape') { renderKeybindings(); return; }
+  // Ctrl resta fuori dalle associazioni: combinato con altri tasti apre
+  // scorciatoie del browser (Ctrl+F, Ctrl+R, Ctrl+S) durante il volo.
+  if (code.startsWith('Control')) { audio.sfx('error'); renderKeybindings(); return; }
   const b = bindings();
   const previous = b[action][0];
   for (const [other, codes] of Object.entries(b)) {
@@ -799,6 +807,7 @@ function handleAction(action) {
     case 'new-game': newMission(); break;
     case 'continue': continueMission(); break;
     case 'chapters': openChapters(); break;
+    case 'menu-manual': openManual('menu'); break;
     case 'hangar': openHangar('menu', 'menu'); break;
     case 'archive': openArchive('science', 'menu'); break;
     case 'settings': openSettings('menu'); break;
