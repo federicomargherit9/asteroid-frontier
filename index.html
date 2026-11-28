@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#04070f" />
     <meta name="description" content="Asteroid Frontier — missione scientifica nella fascia degli asteroidi, anno 2167." />
     <title>ASTEROID FRONTIER — 2167</title>
-    <script type="module" crossorigin src="./assets/index-Cvg_qzFG.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DEDM7g-u.css">
+    <script type="module" crossorigin src="./assets/index-CPPIVw-R.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BcswW-q3.css">
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -112,6 +112,7 @@
                 <div>SCAN<span>DATI</span></div><div>MAPPA<span>ROTTA</span></div>
                 <div>SCUDO<span>DIFESA</span></div><div>ION<span>MINERALI</span></div>
                 <div>NUKE<span>AREA</span></div><div>VISUALE<span>COCKPIT</span></div>
+                <div>RIPARA<span>SCAFO</span></div><div>ENERGIA<span>RICARICA</span></div>
                 <div>PAUSA<span>MENU</span></div><div>?<span>MANUALE</span></div>
               </div>
             </div>
@@ -130,6 +131,10 @@
         <div class="manual-section">
           <div class="manual-section-title">MODALITÀ ESPLORAZIONE SCIENTIFICA</div>
           <p class="panel-text">Clicca (o tocca) un contatto sul radar per selezionarlo: il pannello <b>CONTATTO SELEZIONATO</b> mostra nome e distanza. In alternativa <b>T</b> cicla i contatti utili. Premi <b>R</b> per l'avvicinamento assistito: la nave riduce la spinta, corregge la rotta e, arrivata a distanza di sicurezza, inizia a orbitare attorno al corpo. Tieni premuto <b>E</b> per la scansione. Alla stazione di fine settore, <b>R</b> avvia l'attracco assistito.</p>
+        </div>
+        <div class="manual-section">
+          <div class="manual-section-title">RIPARAZIONE, ENERGIA E MUNIZIONI</div>
+          <p class="panel-text">Lo scafo si ripara solo con <b>H</b>: servono <b>energia al 100%</b> e <b>6 cristalli + 10 materiali</b>. L'operazione dura <b>6,5 secondi</b>: durante la riparazione il comandante è impegnato e la nave non può essere pilotata né usare lo scudo, quindi resta vulnerabile. Un impatto interrompe la riparazione e le risorse restano consumate. Le testate nucleari si ricaricano solo attraccando alle stazioni di checkpoint. Se l'energia arriva a zero, i sistemi restano offline finché non si ricarica completamente al 100%.</p>
         </div>
         <div class="manual-section sim-section">
           <div class="manual-section-title">SIMULATORE DI VOLO — ADDESTRAMENTO</div>
@@ -416,7 +421,7 @@
         <div class="hud-block hud-systems">
           <div class="sys"><span>SCUDO</span><div class="bar shield"><i id="bar-shield"></i></div><b id="val-shield">100</b></div>
           <div class="sys"><span>INTEGRITÀ</span><div class="bar hull"><i id="bar-hull"></i></div><b id="val-hull">100</b></div>
-          <div class="sys"><span>ENERGIA</span><div class="bar energy"><i id="bar-energy"></i></div><b id="val-energy">100</b></div>
+          <div class="sys"><span>ENERGIA</span><div class="bar energy"><i id="bar-energy"></i></div><b id="val-energy">100</b><span id="energy-lock" class="energy-lock hidden">RICARICA</span></div>
           <div class="sys sys-ammo"><span>NUCLEARE</span><b id="val-nuke">3</b><span class="sep">/</span><span>IMPULSO</span><div class="bar boost"><i id="bar-boost"></i></div></div>
         </div>
         <div class="hud-block hud-speed">
@@ -455,6 +460,11 @@
       <div id="warnings"></div>
       <div id="hud-hint"></div>
       <div id="damage-state" class="hidden"></div>
+      <div id="repair-panel" class="hidden">
+        <div class="rp-head"><span>RIPARAZIONE SCAFO</span><b id="rp-pct">0%</b></div>
+        <div class="bar rp-bar"><i id="rp-fill"></i></div>
+        <div id="rp-state">COMANDI BLOCCATI · NAVE VULNERABILE</div>
+      </div>
 
       <div id="tutorial-guide" class="hidden">
         <div class="tg-head">TUTORIAL DI VOLO · TASTO RICHIESTO</div>
@@ -499,6 +509,7 @@
       </div>
 
       <div class="hud-quick">
+        <button class="qbtn" data-action="hud-repair" title="Ripara scafo (H) · 6 cristalli + 10 materiali">RIPARA</button>
         <button class="qbtn" data-action="hud-map" title="Mappa (M)">MAPPA</button>
         <button class="qbtn" data-action="hud-view" title="Visuale (C)">VISUALE</button>
         <button class="qbtn" data-action="hud-pause" title="Pausa (ESC)">PAUSA</button>
@@ -520,6 +531,7 @@
         <button class="tbtn stabilize" data-touch="stabilize"><span>STAB</span></button>
         <button class="tbtn approach" data-touch="approach"><span>AVVICINA</span></button>
         <button class="tbtn target" data-touch="target"><span>TARGET</span></button>
+        <button class="tbtn repair" data-touch="repair"><span>RIPARA</span></button>
       </div>
     </div>
 
