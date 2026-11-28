@@ -6,6 +6,7 @@ import { Engine } from './game/engine.js';
 import { gameState } from './core/state.js';
 import { ZONES, fmt, SCIENCE, LOGS, TOTAL_CHECKPOINTS } from './core/story.js';
 import { input } from './core/input.js';
+import { BINDING_ACTIONS, KEYBOARD_ROWS, DEFAULT_BINDINGS, cloneBindings, keyLabel } from './core/bindings.js';
 import { AudioEngine } from './core/audio.js';
 import { HUD } from './game/hud.js';
 import { GameSession } from './game/session.js';
@@ -40,6 +41,9 @@ let mapReturn = 'playing';
 let archiveReturn = 'menu';
 let archiveTab = 'science';
 let settingsReturn = 'menu';
+let manualReturn = 'menu';
+let manualPreLaunch = false;
+let bindingCapture = null;
 let finalePayload = null;
 let lastRunSummary = null;
 
@@ -70,11 +74,155 @@ function resolveQuality(q) {
   return cores >= 6 ? 'high' : 'medium';
 }
 
+/* ---------------- MANUALE DI VOLO ---------------- */
+let manualTouchView = input.touchDevice;
+
+function bindings() {
+  return cloneBindings(gameState.data.settings.bindings);
+}
+
+function renderKeyboard(el, rows, b, mini = false) {
+  if (!el) return;
+  const actionsByCode = new Map();
+  Object.entries(b).forEach(([action, codes]) => {
+    codes.forEach((code) => {
+      if (!actionsByCode.has(code)) actionsByCode.set(code, []);
+      actionsByCode.get(code).push(action);
+    });
+  });
+  const bound = new Set(actionsByCode.keys());
+  el.innerHTML = rows.map((row) => {
+    const keys = row.filter((code) => !mini || bound.has(code));
+    if (!keys.length) return '';
+    return `<div class="mkb-row">${keys.map((code) => {
+      const acts = actionsByCode.get(code) || [];
+      const title = acts.map((a) => BINDING_ACTIONS.find((x) => x.id === a)?.label || a).join(' · ');
+      return `<kbd data-code="${code}" data-tut-code="${code}" class="${acts.length ? 'bound' : ''}" title="${title}">${keyLabel(code)}</kbd>`;
+    }).join('')}</div>`;
+  }).join('');
+}
+
+function renderManual() {
+  const b = bindings();
+  const keyboard = $('manual-keyboard');
+  const touch = $('manual-touch');
+  const controls = $('manual-controls');
+  const showTouch = manualTouchView && input.touchDevice;
+  keyboard?.classList.toggle('hidden', showTouch);
+  touch?.classList.toggle('hidden', !showTouch);
+  renderKeyboard(keyboard, KEYBOARD_ROWS, b);
+
+  const groups = [...new Set(BINDING_ACTIONS.map((a) => a.group))];
+  controls.innerHTML = groups.map((group) => `
+    <div class="mc-group">
+      <div class="mc-group-title">${group}</div>
+      ${BINDING_ACTIONS.filter((a) => a.group === group).map((a) => `
+        <div class="mc-control">
+          <span>${a.label}</span>
+          <b>${b[a.id].map(keyLabel).join(' / ')}${showTouch ? ` · ${a.touch}` : ''}</b>
+        </div>`).join('')}
+    </div>`).join('');
+
+  const start = $('manual-start');
+  if (start) {
+    start.textContent = manualPreLaunch ? 'INIZIA LA MISSIONE' : 'RIPRENDI IL VOLO';
+    start.dataset.action = manualPreLaunch ? 'manual-start' : 'close-manual';
+  }
+  const touchBtn = document.querySelector('[data-action="manual-touch"]');
+  if (touchBtn) {
+    touchBtn.classList.toggle('hidden', !input.touchDevice);
+    touchBtn.textContent = showTouch ? 'VISTA TASTIERA' : 'VISTA TOUCH';
+  }
+}
+
+function openManual(returnTo = 'playing', preLaunch = false) {
+  manualReturn = returnTo;
+  manualPreLaunch = preLaunch;
+  if (session.active && !preLaunch) session.setPaused(true);
+  hud.hide();
+  $('touch')?.classList.add('hidden');
+  renderManual();
+  showScreen('screen-manual');
+  mode = 'manual';
+  audio.sfx('ui');
+}
+
+function closeManual() {
+  if (manualPreLaunch) {
+    manualPreLaunch = false;
+    showMenu();
+    return;
+  }
+  if (manualReturn === 'pause') { showPauseScreen(); return; }
+  if (manualReturn === 'checkpoint') { mode = 'checkpoint'; showScreen('screen-checkpoint'); return; }
+  if (manualReturn === 'playing' && session.active) {
+    hideScreens();
+    hud.show();
+    mode = 'playing';
+    session.setPaused(false);
+    return;
+  }
+  showMenu();
+}
+
+function renderTutorialKeys() {
+  const board = $('tutorial-keys');
+  if (!board) return;
+  renderKeyboard(board, KEYBOARD_ROWS, bindings(), true);
+}
+
+/* ---------------- RIMAPPATURA TASTI ---------------- */
+function renderKeybindings() {
+  const el = $('keybindings');
+  if (!el) return;
+  const b = bindings();
+  el.innerHTML = BINDING_ACTIONS.map((a) => `
+    <div class="kb-row ${bindingCapture === a.id ? 'capturing' : ''}">
+      <span>${a.label}</span>
+      <div class="kb-keys">${b[a.id].map((code) => `<kbd>${keyLabel(code)}</kbd>`).join('')}</div>
+      <button class="mini-btn" data-bind="${a.id}">${bindingCapture === a.id ? 'PREMI UN TASTO…' : 'MODIFICA'}</button>
+    </div>`).join('');
+}
+
+function captureBinding(action) {
+  bindingCapture = action;
+  input.enabled = false;
+  renderKeybindings();
+}
+
+function applyCapturedBinding(code) {
+  const action = bindingCapture;
+  bindingCapture = null;
+  input.enabled = true;
+  if (!action) return;
+  if (code === 'Escape') { renderKeybindings(); return; }
+  const b = bindings();
+  const previous = b[action][0];
+  for (const [other, codes] of Object.entries(b)) {
+    if (other === action) continue;
+    const idx = codes.indexOf(code);
+    if (idx >= 0) {
+      if (previous) codes[idx] = previous;
+      else codes.splice(idx, 1);
+    }
+  }
+  b[action] = [code, ...b[action].filter((c) => c !== code)].slice(0, 2);
+  gameState.data.settings.bindings = cloneBindings(b);
+  gameState.save();
+  input.setBindings(b);
+  renderKeybindings();
+  renderManual();
+  renderTutorialKeys();
+  audio.sfx('click');
+}
+
 /* ---------------- avvio ---------------- */
 function boot() {
   engine.setQuality(resolveQuality(gameState.data.settings.quality));
   session.world.setQuality(resolveQuality(gameState.data.settings.quality));
   audio.applyVolumes(gameState.data.settings);
+  input.setBindings(gameState.data.settings.bindings);
+  renderTutorialKeys();
   updateMenuInfo();
   renderChapters();
   window.setTimeout(() => showMenu(), 2050);
@@ -84,6 +232,9 @@ function boot() {
 /* ---------------- MENU ---------------- */
 function showMenu() {
   mode = 'menu';
+  bindingCapture = null;
+  input.enabled = true;
+  manualPreLaunch = false;
   if (session.active) session.stop();
   session.hideWorld();
   hud.hide();
@@ -147,6 +298,16 @@ function startMission() {
   }
   gameState.startMission(raw);
   updateMenuInfo();
+  if (!gameState.data.manualSeen) {
+    openManual('prelaunch', true);
+    return;
+  }
+  launchMission(raw);
+}
+
+function launchMission(raw = gameState.nickname) {
+  gameState.data.manualSeen = true;
+  gameState.save();
   if (session.active) session.stop();
   hideScreens();
   hud.hide();
@@ -207,7 +368,7 @@ function startZone(zoneIdx) {
 }
 
 function showPauseScreen() {
-  if (!session.active) return;
+  if (!session.active) { showMenu(); return; }
   mode = 'paused';
   session.setPaused(true);
   hud.hide();
@@ -321,9 +482,7 @@ function openArchive(tab = 'science', returnTo = 'menu') {
   if (returnTo === 'pause' && session.active) session.setPaused(true);
   hideScreens();
   showScreen('screen-archive');
-  if (returnTo === 'finale') mode = 'finale';
-  else if (returnTo === 'pause') mode = 'paused';
-  else mode = 'menu';
+  mode = 'archive';
   renderArchive(tab);
   audio.sfx('ui');
 }
@@ -334,6 +493,21 @@ function renderArchive(tab) {
   const items = $('archive-items');
   const detail = $('archive-detail');
   if (!items || !detail) return;
+
+  if (tab === 'comms') {
+    const log = gameState.data.commsLog || [];
+    items.innerHTML = log.length
+      ? log.slice().reverse().map((entry, revIdx) => {
+        const idx = log.length - 1 - revIdx;
+        return `<div class="arc-item" data-comm-index="${idx}">
+          <div class="ai-kind">${entry.speaker} · ${entry.zone || 'MISSIONE'}</div>
+          <div class="ai-title">${entry.text.length > 78 ? `${entry.text.slice(0, 77)}…` : entry.text}</div>
+        </div>`;
+      }).join('')
+      : '<div class="ad-empty">Nessuna comunicazione registrata. La base e Orion parleranno durante la missione.</div>';
+    detail.innerHTML = '<div class="ad-empty">Seleziona una comunicazione per riascoltarla.</div>';
+    return;
+  }
 
   if (tab === 'stats') {
     items.innerHTML = ZONES.map((z, i) => `
@@ -376,7 +550,23 @@ function renderArchive(tab) {
   detail.innerHTML = '<div class="ad-empty">Seleziona una voce per leggerne il contenuto.</div>';
 }
 
+function showCommsEntry(index) {
+  const entries = gameState.data.commsLog || [];
+  const entry = entries[index];
+  if (!entry) return;
+  document.querySelectorAll('#archive-items .arc-item').forEach((el) => el.classList.toggle('active', Number(el.dataset.commIndex) === index));
+  const detail = $('archive-detail');
+  detail.innerHTML = `
+    <div class="ad-kind">COMUNICAZIONE · ${entry.speaker}</div>
+    <h3>${entry.zone || 'MISSIONE A.F.-01'}</h3>
+    <p>${entry.text}</p>
+    <button class="btn" data-replay-comms="${index}">RIASCOLTA</button>
+    <div class="mc-note">ARCHIVIATA · ${new Date(entry.at || Date.now()).toLocaleString('it-IT')}</div>`;
+  audio.sfx('comms');
+}
+
 function showArchiveEntry(id, kind) {
+  if (kind === 'comms') { showCommsEntry(Number(id)); return; }
   const source = kind === 'science' ? SCIENCE : LOGS;
   const unlocked = kind === 'science' ? gameState.data.science : gameState.data.logs;
   const entry = source.find((e) => e.id === id);
@@ -396,7 +586,11 @@ function showArchiveEntry(id, kind) {
 }
 
 function closeArchive() {
-  if (archiveReturn === 'pause') { showPauseScreen(); return; }
+  if (archiveReturn === 'pause') {
+    if (session.active) showPauseScreen();
+    else showMenu();
+    return;
+  }
   if (archiveReturn === 'finale') { showFinaleScreen(); return; }
   showMenu();
 }
@@ -414,9 +608,10 @@ function openSettings(returnTo = 'menu') {
   $('quality').value = s.quality;
   $('invert-y').checked = !!s.invertY;
   $('setting-nickname').value = gameState.nickname;
+  renderKeybindings();
   if (returnTo === 'pause' && session.active) session.setPaused(true);
   showScreen('screen-settings');
-  mode = returnTo === 'pause' ? 'paused' : 'menu';
+  mode = 'settings';
   audio.sfx('ui');
 }
 
@@ -430,6 +625,9 @@ function saveSettings() {
   const nickRaw = ($('setting-nickname').value || '').trim().toUpperCase();
   if (/^[A-Z0-9_-]{2,14}$/.test(nickRaw)) gameState.nickname = nickRaw;
   gameState.save();
+  input.setBindings(s.bindings);
+  renderManual();
+  renderTutorialKeys();
   audio.applyVolumes(s);
   audio.setMusicMode(mode === 'playing' ? 'ambient' : 'menu');
   const q = resolveQuality(s.quality);
@@ -440,8 +638,14 @@ function saveSettings() {
 }
 
 function closeSettings() {
+  bindingCapture = null;
+  input.enabled = true;
   audio.applyVolumes(gameState.data.settings);
-  if (settingsReturn === 'pause') { showPauseScreen(); return; }
+  if (settingsReturn === 'pause') {
+    if (session.active) showPauseScreen();
+    else showMenu();
+    return;
+  }
   showMenu();
 }
 
@@ -458,18 +662,40 @@ function openMap(returnTo = 'playing') {
   const missionProgress = active
     ? session.missionProgress
     : Math.min(1, gameState.data.checkpoint / TOTAL_CHECKPOINTS);
+  const totalLength = ZONES.reduce((sum, z) => sum + z.length, 0);
+  const traveled = active
+    ? session.zoneOffset(session.zoneIdx) + session.ship.distance
+    : Math.min(totalLength, gameState.data.stats.distance * 100);
+  const remaining = Math.max(0, totalLength - traveled);
+  const jupiterStart = ZONES.slice(0, 4).reduce((sum, z) => sum + z.length, 0);
+  const jupiterText = traveled < jupiterStart
+    ? `${((jupiterStart - traveled) / 100).toFixed(0)} KM`
+    : 'SETTORE ATTUALE';
+  const marsText = `${(traveled / 100).toFixed(0)} KM ALLE SPALLE`;
   mapView.open({
     zoneIdx,
     zoneProgress,
     missionProgress,
     checkpoint: gameState.data.checkpoint,
     world: active ? session.world : null,
+    hazards: active ? session.hazards : null,
+    distanceTraveled: traveled,
+    distanceRemaining: remaining,
+    totalLength,
+    nextObjective: zone.objective,
+    nextObjectiveDetail: zone.objectiveDetail,
   });
   $('map-progress-fill').style.width = `${Math.round(missionProgress * 100)}%`;
   $('map-progress').textContent = `${Math.round(missionProgress * 100)}%`;
   $('map-sector').textContent = zone.name;
   $('map-position').textContent = active ? `${(zoneProgress * 100).toFixed(0)}% DEL SETTORE` : 'ULTIMO SALVATAGGIO';
+  $('map-traveled').textContent = `${(traveled / 100).toFixed(0)} KM`;
+  $('map-remaining').textContent = `${(remaining / 100).toFixed(0)} KM`;
+  $('map-mars').textContent = marsText;
+  $('map-jupiter').textContent = jupiterText;
   $('map-next').textContent = zone.checkpoint.name;
+  $('map-objective').textContent = zone.objective;
+  $('map-objective-detail').textContent = zone.objectiveDetail || '';
   $('map-dest').textContent = 'ORIGINE DEL SEGNALE';
   $('map-note').textContent = active
     ? `Comandante ${gameState.nickname}, la posizione si aggiorna in tempo reale. Prossima stazione: ${zone.checkpoint.name}.`
@@ -487,7 +713,11 @@ function closeMap() {
     session.setPaused(false);
     return;
   }
-  if (mapReturn === 'pause') { showPauseScreen(); return; }
+  if (mapReturn === 'pause') {
+    if (session.active) showPauseScreen();
+    else showMenu();
+    return;
+  }
   if (mapReturn === 'finale') { showFinaleScreen(); return; }
   showMenu();
 }
@@ -565,6 +795,33 @@ function handleAction(action) {
     case 'archive': openArchive('science', 'menu'); break;
     case 'settings': openSettings('menu'); break;
     case 'credits': showScreen('screen-credits'); mode = 'menu'; break;
+    case 'hud-manual': if (mode === 'playing') openManual('playing'); break;
+    case 'pause-archive': openArchive('comms', 'pause'); break;
+    case 'pause-manual': openManual('pause'); break;
+    case 'cp-manual': openManual('checkpoint'); break;
+    case 'close-manual': closeManual(); break;
+    case 'manual-start':
+      if (manualPreLaunch) {
+        manualPreLaunch = false;
+        hideScreens();
+        launchMission();
+      } else closeManual();
+      break;
+    case 'manual-touch':
+      manualTouchView = !manualTouchView;
+      renderManual();
+      break;
+    case 'reset-bindings':
+      bindingCapture = null;
+      input.enabled = true;
+      gameState.data.settings.bindings = cloneBindings(DEFAULT_BINDINGS);
+      gameState.save();
+      input.setBindings(gameState.data.settings.bindings);
+      renderKeybindings();
+      renderManual();
+      renderTutorialKeys();
+      audio.sfx('click');
+      break;
     case 'back-menu': showMenu(); break;
     case 'start-mission': startMission(); break;
     case 'close-hangar': closeHangar(); break;
@@ -635,7 +892,21 @@ $('archive-items')?.addEventListener('click', (e) => {
   const item = e.target.closest('.arc-item');
   if (!item) return;
   if (item.dataset.zoneStat != null) return;
+  if (item.dataset.commIndex != null) { showCommsEntry(Number(item.dataset.commIndex)); return; }
   if (item.dataset.arcId) showArchiveEntry(item.dataset.arcId, item.dataset.arcKind);
+});
+
+$('archive-detail')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-replay-comms]');
+  if (!btn) return;
+  const entry = gameState.data.commsLog[Number(btn.dataset.replayComms)];
+  if (entry) audio.speak(entry.text, entry.speaker);
+});
+
+$('keybindings')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-bind]');
+  if (!btn) return;
+  captureBinding(btn.dataset.bind);
 });
 
 document.querySelectorAll('[data-archive]').forEach((tab) => {
@@ -667,19 +938,33 @@ $('nickname-input')?.addEventListener('keydown', (e) => {
 $('nickname-input')?.addEventListener('focus', () => { audio.init(); });
 
 window.addEventListener('keydown', (e) => {
+  if (bindingCapture) {
+    e.preventDefault();
+    e.stopPropagation();
+    applyCapturedBinding(e.code);
+    return;
+  }
   initAudioOnce();
-  if (e.code === 'Escape') {
-    if (mode === 'playing') showPauseScreen();
-    else if (mode === 'paused') togglePause(false);
+  const pauseKey = input.codesFor('pause').includes(e.code);
+  const mapKey = input.codesFor('map').includes(e.code);
+  const helpKey = input.codesFor('help').includes(e.code);
+  if (mode === 'playing') {
+    if (pauseKey || e.code === 'Escape') showPauseScreen();
+    else if (mapKey) openMap('playing');
+    else if (helpKey) openManual('playing');
+    return;
+  }
+  if (pauseKey || e.code === 'Escape') {
+    if (mode === 'paused') togglePause(false);
     else if (mode === 'map') closeMap();
     else if (mode === 'hangar') closeHangar();
     else if (mode === 'settings') closeSettings();
     else if (mode === 'archive') closeArchive();
+    else if (mode === 'manual') closeManual();
     else if (mode === 'cinematic') cinematics.skip();
     else if (mode === 'finale') showMenu();
   }
-  if (e.code === 'KeyM' && mode === 'playing') openMap('playing');
-  if (e.code === 'KeyC' && mode === 'playing') session.toggleCockpit();
+  if (helpKey && (mode === 'paused')) openManual('pause');
 });
 
 window.addEventListener('resize', () => {
@@ -756,6 +1041,7 @@ if (import.meta.env.DEV) {
   window.__AF = {
     get mode() { return mode; },
     session, gameState, engine, cinematics, hud, audio, input, mapView, hangar,
-    startZone, showMenu, openMap, showFinaleScreen, openHangar,
+    startZone, showMenu, openMap, closeMap, openManual, closeManual, openArchive,
+    openSettings, showFinaleScreen, openHangar,
   };
 }

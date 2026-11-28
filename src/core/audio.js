@@ -362,6 +362,24 @@ export class AudioEngine {
     this.beamGain = null;
   }
 
+  /** Riascolta una comunicazione archiviata con la sintesi vocale, se disponibile. */
+  speak(text, speaker = '') {
+    this.sfx('comms');
+    if (!text || !('speechSynthesis' in window)) return false;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(String(text));
+      utter.lang = 'it-IT';
+      utter.rate = 0.92;
+      utter.pitch = speaker.includes('ORION') ? 0.72 : 1;
+      utter.volume = Math.max(0.15, this.volumes.comms ?? 0.7);
+      window.speechSynthesis.speak(utter);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   suspend() {
     if (this.ctx && this.ctx.state === 'running') this.ctx.suspend();
   }

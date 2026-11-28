@@ -172,9 +172,10 @@ export class MapView {
         const x = a.x + (b.x - a.x) * frac;
         const y = a.y + (b.y - a.y) * frac;
         let color = '#d8e8f5';
-        if (poi.type === 'science') color = '#55e6a5';
-        if (poi.type === 'wreck') color = '#d8e8f5';
-        if (poi.type === 'anomaly') color = '#b27cff';
+        let label = 'POI';
+        if (poi.type === 'science') { color = '#55e6a5'; label = 'SCIENZA'; }
+        if (poi.type === 'wreck') { color = '#d8e8f5'; label = 'RELITTO'; }
+        if (poi.type === 'anomaly') { color = '#b27cff'; label = 'ANOMALIA'; }
         ctx.fillStyle = color;
         ctx.globalAlpha = poi.discovered ? 1 : 0.32;
         ctx.save();
@@ -183,7 +184,52 @@ export class MapView {
         ctx.fillRect(-3, -3, 6, 6);
         ctx.restore();
         ctx.globalAlpha = 1;
+        if (poi.discovered) {
+          ctx.fillStyle = color;
+          ctx.font = '7px Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(label, x, y - 4);
+        }
       });
+
+      // asteroidi importanti e zone pericolose rilevate
+      const aNode = nodePos(data.zoneIdx);
+      const bNode = nodePos(data.zoneIdx + 1);
+      (data.world.obstacles || []).filter((o) => o.alive && o.big && o.type !== 'drone').slice(0, 12).forEach((ast) => {
+        const frac = Math.min(0.98, Math.max(0.02, Math.abs(ast.mesh.position.z) / data.world.length));
+        const x = aNode.x + (bNode.x - aNode.x) * frac;
+        const y = aNode.y + (bNode.y - aNode.y) * frac;
+        ctx.fillStyle = 'rgba(255,154,60,0.85)';
+        ctx.beginPath();
+        ctx.arc(x, y - 10, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // anomalie attive
+      if (data.hazards?.anomalies) {
+        data.hazards.anomalies.forEach((an) => {
+          const frac = Math.min(0.98, Math.max(0.02, Math.abs(an.pos.z) / data.world.length));
+          const x = aNode.x + (bNode.x - aNode.x) * frac;
+          const y = aNode.y + (bNode.y - aNode.y) * frac;
+          ctx.strokeStyle = 'rgba(178,124,255,0.8)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(x, y - 24, 6, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+      }
+
+      // prossimo obiettivo evidenziato
+      const nextFrac = Math.min(1, Math.max(0, data.zoneProgress || 0));
+      const nx = aNode.x + (bNode.x - aNode.x) * nextFrac;
+      const ny = aNode.y + (bNode.y - aNode.y) * nextFrac;
+      ctx.strokeStyle = 'rgba(95,231,255,0.45)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(nx, ny);
+      ctx.lineTo(bNode.x, bNode.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     // posizione nave
@@ -222,6 +268,14 @@ export class MapView {
     ctx.font = '8px Consolas, monospace';
     ctx.fillStyle = 'rgba(124,154,181,0.85)';
     ctx.fillText('ATTRAVERSAMENTO FASCIA', 14, h - 30);
+    if (Number.isFinite(data.distanceTraveled)) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(85,230,165,0.85)';
+      ctx.fillText(`PERCORSA ${(data.distanceTraveled / 100).toFixed(0)} KM`, w - 14, h - 30);
+      ctx.fillStyle = 'rgba(255,154,60,0.85)';
+      ctx.fillText(`RIMANENTE ${(data.distanceRemaining / 100).toFixed(0)} KM`, w - 14, h - 14);
+      ctx.textAlign = 'left';
+    }
   }
 
   /** animazione continua della mappa */

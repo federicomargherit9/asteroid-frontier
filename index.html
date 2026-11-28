@@ -81,6 +81,59 @@
       </div>
     </section>
 
+    <!-- ===================== FLIGHT MANUAL ===================== -->
+    <section id="screen-manual" class="screen">
+      <div class="panel wide manual-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">A.F.-01 · PROCEDURE DI VOLO</div>
+            <h2>MANUALE DI VOLO — A.F.-01</h2>
+          </div>
+          <button class="btn ghost" data-action="close-manual">CHIUDI</button>
+        </div>
+        <p class="panel-text manual-intro">
+          Legga con calma. Ogni comando ha una funzione precisa: la crociera è moderata, la manovra serve a osservare,
+          l'emergenza a sopravvivere. Il manuale resta disponibile in volo con il pulsante <b>?</b> o <b>F1</b>.
+        </p>
+        <div class="manual-grid">
+          <div class="manual-visual">
+            <div class="manual-label-row"><span>TASTIERA DI BORDO</span><span class="manual-live">ASSOCIAZIONI ATTIVE</span></div>
+            <div id="manual-keyboard" class="manual-keyboard"></div>
+            <div id="manual-touch" class="manual-touch hidden">
+              <div class="mt-stick">JOYSTICK<span>MOVIMENTO · QUOTA</span></div>
+              <div class="mt-grid">
+                <div>ACCEL<span>EMERGENZA</span></div><div>MANOVRA<span>PRECISIONE</span></div>
+                <div>IMPULSO<span>EVASIONE</span></div><div>STABILIZZA<span>ANOMALIE</span></div>
+                <div>TARGET<span>RADAR</span></div><div>AVVICINA<span>SCIENZA</span></div>
+                <div>SCAN<span>DATI</span></div><div>MAPPA<span>ROTTA</span></div>
+                <div>SCUDO<span>DIFESA</span></div><div>ION<span>MINERALI</span></div>
+                <div>NUKE<span>AREA</span></div><div>VISUALE<span>COCKPIT</span></div>
+                <div>PAUSA<span>MENU</span></div><div>?<span>MANUALE</span></div>
+              </div>
+            </div>
+            <div class="manual-note">Le associazioni sono modificabili da <b>IMPOSTAZIONI → COMANDI</b>. Il manuale touch è automatico sui dispositivi mobili.</div>
+          </div>
+          <div class="manual-controls" id="manual-controls"></div>
+        </div>
+        <div class="manual-section">
+          <div class="manual-section-title">TRE MODALITÀ DI NAVIGAZIONE</div>
+          <div class="mode-cards">
+            <div class="mode-card"><b>CROCIERA</b><span>Velocità moderata, assetto stabile. Ideale per ascoltare la base e osservare lo spazio.</span></div>
+            <div class="mode-card"><b>MANOVRA</b><span>CTRL riduce la spinta: controlli più precisi per avvicinarsi, scansionare e attraversare detriti.</span></div>
+            <div class="mode-card"><b>EMERGENZA</b><span>SHIFT accelera, SPAZIO attiva l'impulso evasivo. Più velocità, meno precisione, più rischio.</span></div>
+          </div>
+        </div>
+        <div class="manual-section">
+          <div class="manual-section-title">MODALITÀ ESPLORAZIONE SCIENTIFICA</div>
+          <p class="panel-text">Seleziona un corpo con l'alone ciano dal radar (<b>T</b> o clic sul radar), premi <b>R</b> per l'avvicinamento assistito, lascia che la nave si stabilizzi a distanza di sicurezza e tieni premuto <b>E</b> per la scansione. La barra di avanzamento conferma l'acquisizione dei dati.</p>
+        </div>
+        <div class="manual-actions">
+          <button class="btn" data-action="manual-touch">VISTA TOUCH</button>
+          <button class="btn primary" id="manual-start" data-action="manual-start">INIZIA LA MISSIONE</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================== CHAPTERS ===================== -->
     <section id="screen-chapters" class="screen">
       <div class="panel wide">
@@ -147,6 +200,7 @@
               <button class="tab active" data-archive="science">SCOPERTE</button>
               <button class="tab" data-archive="logs">REGISTRAZIONI</button>
               <button class="tab" data-archive="stats">STATISTICHE</button>
+              <button class="tab" data-archive="comms">COMUNICAZIONI</button>
             </div>
             <div id="archive-items" class="archive-items"></div>
           </div>
@@ -200,6 +254,12 @@
             <label for="setting-nickname">NICKNAME PILOTA</label>
             <input id="setting-nickname" type="text" maxlength="14" autocomplete="off" spellcheck="false" />
           </div>
+          <div class="keybindings-head">
+            <span>COMANDI DI VOLO</span>
+            <button class="mini-btn" data-action="reset-bindings">RIPRISTINA PREDEFINITI</button>
+          </div>
+          <div id="keybindings" class="keybindings"></div>
+          <p class="field-hint">Seleziona un comando e premi il nuovo tasto. ESC annulla.</p>
           <div class="settings-actions">
             <button class="btn danger" data-action="reset-save">AZZERA SALVATAGGIO</button>
             <button class="btn primary" data-action="save-settings">SALVA</button>
@@ -238,6 +298,8 @@
         <div class="panel-actions column">
           <button class="btn primary" data-action="resume">RIPRENDI</button>
           <button class="btn" data-action="pause-map">MAPPA MISSIONE</button>
+          <button class="btn" data-action="pause-archive">ARCHIVIO SCIENTIFICO</button>
+          <button class="btn" data-action="pause-manual">MANUALE DI VOLO</button>
           <button class="btn" data-action="pause-hangar">HANGAR</button>
           <button class="btn" data-action="pause-settings">IMPOSTAZIONI</button>
           <button class="btn danger" data-action="abort">ABBANDONA MISSIONE</button>
@@ -257,6 +319,7 @@
             <div class="cp-stats" id="cp-stats"></div>
             <div class="panel-actions">
               <button class="btn primary" data-action="continue-mission">CONTINUA MISSIONE</button>
+              <button class="btn" data-action="cp-manual">MANUALE DI VOLO</button>
               <button class="btn" data-action="cp-hangar">HANGAR</button>
               <button class="btn ghost" data-action="cp-abort">SALVA E TORNA AL MENU</button>
             </div>
@@ -334,7 +397,7 @@
       <div id="reticle" class="hidden"><span></span><em id="reticle-label">BLOCCATO</em></div>
       <div id="scan-prompt" class="hidden">
         <div class="scan-ring"><i></i></div>
-        <div class="scan-text"><b>OGGETTO SCIENTIFICO</b><span>RALLENTA E TIENI PREMUTO <em>E</em></span></div>
+        <div class="scan-text"><b>OGGETTO SCIENTIFICO</b><span>RALLENTA E TIENI PREMUTO <em>E</em></span><div class="scan-bar"><i id="scan-fill"></i></div></div>
       </div>
       <div id="comms" class="comms hidden">
         <div class="comms-wave"><i></i><i></i><i></i><i></i><i></i></div>
@@ -346,6 +409,29 @@
       <div id="toasts"></div>
       <div id="warnings"></div>
       <div id="hud-hint"></div>
+      <div id="damage-state" class="hidden"></div>
+
+      <div id="tutorial-guide" class="hidden">
+        <div class="tg-head">TUTORIAL DI VOLO · TASTO RICHIESTO</div>
+        <div class="tg-body">
+          <div id="tutorial-key" class="tutorial-key">A</div>
+          <div id="tutorial-text"></div>
+        </div>
+        <div id="tutorial-keys" class="tutorial-keys hidden"></div>
+      </div>
+
+      <div id="sensor-panel" class="sensor-panel hidden">
+        <div class="sp-head"><span>CONTATTO SENSORI</span><b id="sensor-phase">—</b></div>
+        <div id="sensor-text">—</div>
+        <div class="sp-note">T · SELEZIONA / SEGUI · RADAR CLICCABILE</div>
+      </div>
+
+      <div id="anomaly-panel" class="anomaly-panel hidden">
+        <div class="ap-head"><span>INSTABILITÀ GRAVITAZIONALE</span><b id="anomaly-val">0%</b></div>
+        <div class="bar anomaly"><i id="anomaly-bar"></i></div>
+        <div id="anomaly-state">CAMPO INSTABILE · Q PER STABILIZZARE</div>
+      </div>
+
       <div id="boss-banner" class="hidden"><span id="boss-title">—</span><i></i></div>
 
       <div id="cockpit-frame" class="hidden">
@@ -371,6 +457,7 @@
         <button class="qbtn" data-action="hud-map" title="Mappa (M)">MAPPA</button>
         <button class="qbtn" data-action="hud-view" title="Visuale (C)">VISUALE</button>
         <button class="qbtn" data-action="hud-pause" title="Pausa (ESC)">PAUSA</button>
+        <button class="qbtn help" data-action="hud-manual" title="Manuale di volo (F1)">?</button>
       </div>
     </section>
 
@@ -384,6 +471,10 @@
         <button class="tbtn nuke" data-touch="nuke"><span>NUKE</span></button>
         <button class="tbtn scan" data-touch="scan"><span>SCAN</span></button>
         <button class="tbtn accel" data-touch="accel"><span>ACCEL</span></button>
+        <button class="tbtn maneuver" data-touch="maneuver"><span>MANOVRA</span></button>
+        <button class="tbtn stabilize" data-touch="stabilize"><span>STAB</span></button>
+        <button class="tbtn approach" data-touch="approach"><span>AVVICINA</span></button>
+        <button class="tbtn target" data-touch="target"><span>TARGET</span></button>
       </div>
     </div>
 
@@ -405,8 +496,13 @@
             <div class="cp-side-row"><span>PROGRESSO</span><b id="map-progress">0%</b></div>
             <div class="cp-side-row"><span>SETTORE</span><b id="map-sector">—</b></div>
             <div class="cp-side-row"><span>POSIZIONE</span><b id="map-position">—</b></div>
-            <div class="cp-side-row"><span>PROSSIMO CHECKPOINT</span><b id="map-next">—</b></div>
+            <div class="cp-side-row"><span>DISTANZA PERCORSA</span><b id="map-traveled">—</b></div>
+            <div class="cp-side-row"><span>DISTANZA RIMANENTE</span><b id="map-remaining">—</b></div>
+            <div class="cp-side-row"><span>MARTE</span><b id="map-mars">—</b></div>
+            <div class="cp-side-row"><span>GIOVE</span><b id="map-jupiter">—</b></div>
+            <div class="cp-side-row"><span>PROSSIMO OBIETTIVO</span><b id="map-next">—</b></div>
             <div class="cp-side-row"><span>DESTINAZIONE</span><b id="map-dest">ORIGINE DEL SEGNALE</b></div>
+            <div class="map-objective"><b id="map-objective">—</b><span id="map-objective-detail">—</span></div>
             <div class="map-legend">
               <div><i class="lg done"></i>CHECKPOINT COMPLETATO</div>
               <div><i class="lg current"></i>POSIZIONE ATTUALE</div>

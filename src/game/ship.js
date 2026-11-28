@@ -204,6 +204,12 @@ export class Ship {
     this.hitFlash = 0;
     this.instability = 0;
     this.scanning = false;
+    this.mode = 'cruise';
+    this.stabilizing = false;
+    this.anomalyIntensity = 0;
+    this.approachTarget = null;
+    this.approachDistance = Infinity;
+    this.lastImpact = null;
     this.zoneIndex = 0;
     this.startZ = 0;
     this.reset(0, 0);
@@ -212,11 +218,12 @@ export class Ship {
   reset(zStart = 0, zoneIndex = 0, keepHull = true) {
     const st = this.state;
     this.zoneIndex = zoneIndex;
-    this.startZ = zStart;
+    // startZ resta l'origine del settore: se si riparte da un checkpoint
+    // intermedio, la posizione negativa fa crescere subito la distanza percorsa.
+    this.startZ = 0;
     this.pos.set(0, 0, zStart);
     this.vx = 0; this.vy = 0;
     this.speed = st.cruiseSpeed() * 0.7;
-    this.hull = keepHull && this.hull != null ? Math.min(100, this.hull + 12) : 100;
     this.hull = 100;
     this.shield = st.shieldMax();
     this.shieldMax = st.shieldMax();
@@ -229,6 +236,12 @@ export class Ship {
     this.hitFlash = 0;
     this.instability = 0;
     this.scanning = false;
+    this.mode = 'cruise';
+    this.stabilizing = false;
+    this.anomalyIntensity = 0;
+    this.approachTarget = null;
+    this.approachDistance = Infinity;
+    this.lastImpact = null;
     this.model.visible = true;
     this.model.position.copy(this.pos);
     this.model.rotation.set(0, 0, 0);
@@ -239,6 +252,19 @@ export class Ship {
   shieldMesh() { return this.model.userData.parts.shieldMesh; }
 
   applyCosmetics(cos) { this.model.userData.applyCosmetics?.(cos); }
+
+  setApproach(target) {
+    this.approachTarget = target && target.alive && !target.scanned ? target : null;
+    this.approachDistance = this.approachTarget
+      ? this.approachTarget.mesh.position.distanceTo(this.pos)
+      : Infinity;
+    if (!this.approachTarget) this.mode = 'cruise';
+  }
+
+  clearApproach() {
+    this.approachTarget = null;
+    this.approachDistance = Infinity;
+  }
 
   get distance() { return Math.max(0, this.startZ - this.pos.z); }
   get speedDisplay() { return Math.round(this.speed * 10); }
@@ -257,33 +283,76 @@ export class Ship {
     this.instability = Math.max(0, this.instability - dt);
     this.shieldDelay = Math.max(0, this.shieldDelay - dt);
 
-    /* ---- velocità ---- */
+    /* ---- modalità di navigazione ---- */
+    const approach = this.approachTarget;
+    let steerX = ctrl.x;
+    let steerY = ctrl.y;
     let target = st.cruiseSpeed();
-    if (ctrl.throttle > 0) target = st.cruiseSpeed() + ctrl.throttle * (st.maxSpeed() - st.cruiseSpeed());
-    else if (ctrl.throttle < 0) target = st.cruiseSpeed() + ctrl.throttle * (st.cruiseSpeed() - st.minSpeed());
+    let maneuver = !!ctrl.maneuver;
+
+    if (approach) {
+      const p = approach.mesh.position;
+      const dx = p.x - this.pos.x;
+      const dy = p.y - this.pos.y;
+      this.approachDistance = Math.hypot(dx, dy, p.z - this.pos.z);
+      steerX = Math.max(-1, Math.min(1, dx / 34));
+      steerY = Math.max(-1, Math.min(1, dy / 28));
+      target = this.approachDistance > 240
+        ? st.cruiseSpeed() * 1.15
+        : this.approachDistance > 120
+          ? st.maneuverSpeed() * 1.45
+          : this.approachDistance > 46
+            ? st.maneuverSpeed() * 0.65
+            : 0;
+      maneuver = true;
+      if (this.approachDistance <= 46) this.speed = Math.max(0, this.speed - 26 * dt);
+    }
+
+    if (ctrl.emergency && !maneuver) target = st.maxSpeed();
+    if (maneuver) target = approach ? target : st.maneuverSpeed();
+    this.mode = maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
 
     this.boosting = false;
     if (ctrl.boost && this.boostCharge > 1 && this.energy > 2 && !this.scanning) {
       this.boosting = true;
-      target *= st.boostPower();
+      this.mode = 'emergency';
+      target = Math.max(target, st.maxSpeed() * st.boostPower());
       this.energy = Math.max(0, this.energy - 15 * dt);
       this.boostCharge = Math.max(0, this.boostCharge - 26 * dt);
     } else {
       this.boostCharge = Math.min(100, this.boostCharge + 10 * dt);
     }
 
-    this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.8 : 1.7));
-    this.speed = Math.max(st.minSpeed() * 0.8, this.speed);
+    const approachStopped = !!approach && this.approachDistance <= 46;
+    this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.9 : maneuver ? 3.2 : 2.1));
+    this.speed = Math.max(approachStopped ? 0 : st.minSpeed() * 0.7, this.speed);
 
     /* ---- manovra ---- */
-    const strafe = st.strafeMax() * (this.instability > 0 ? 0.65 : 1);
-    const response = Math.min(1, dt * (6.2 + st.level('maneuver') * 0.3));
-    this.vx += (ctrl.x * strafe - this.vx) * response;
-    this.vy += (ctrl.y * strafe * 0.82 - this.vy) * response;
+    const precision = this.mode === 'maneuver' ? 1.3 : this.mode === 'emergency' ? 0.72 : 1;
+    const strafe = st.strafeMax() * precision * (this.instability > 0 ? 0.62 : 1);
+    const response = Math.min(1, dt * (6.2 + st.level('maneuver') * 0.3) * precision);
+    this.vx += (steerX * strafe - this.vx) * response;
+    this.vy += (steerY * strafe * 0.82 - this.vy) * response;
     if (this.instability > 0.05) {
-      this.vx += (Math.random() - 0.5) * 22 * dt;
-      this.vy += (Math.random() - 0.5) * 18 * dt;
+      this.vx += (Math.random() - 0.5) * 18 * dt * this.instability;
+      this.vy += (Math.random() - 0.5) * 15 * dt * this.instability;
     }
+
+    /* ---- anomalia gravitazionale e stabilizzazione ---- */
+    const anomaly = ctrl.anomaly;
+    this.anomalyIntensity = anomaly?.intensity || 0;
+    this.stabilizing = !!(ctrl.stabilize && this.energy > 1 && this.anomalyIntensity > 0.03);
+    if (this.anomalyIntensity > 0.03) {
+      const damp = this.stabilizing ? 0.16 : 1;
+      this.vx += (anomaly.x || 0) * this.anomalyIntensity * 46 * dt * damp;
+      this.vy += (anomaly.y || 0) * this.anomalyIntensity * 38 * dt * damp;
+      this.vx += (Math.random() - 0.5) * 26 * dt * this.anomalyIntensity * damp;
+      this.vy += (Math.random() - 0.5) * 22 * dt * this.anomalyIntensity * damp;
+      this.instability = Math.max(this.instability, this.anomalyIntensity * 0.9);
+      if (this.stabilizing) this.energy = Math.max(0, this.energy - 15 * dt);
+      this.engine.addShake(0.01 * this.anomalyIntensity * (this.stabilizing ? 0.35 : 1));
+    }
+
     this.pos.x += this.vx * dt;
     this.pos.y += this.vy * dt;
     this.pos.z -= this.speed * dt;
@@ -352,34 +421,48 @@ export class Ship {
     }
   }
 
-  damage(amount, source = 'collision') {
+  damage(impact, source = 'collision') {
     if (!this.alive || this.invuln > 0) return null;
     const st = this.state;
-    this.invuln = 1.35;
-    this.shieldDelay = 4.5;
-    this.instability = 1.5;
-    this.hitFlash = 0.5;
+    const hit = typeof impact === 'number'
+      ? { amount: impact, tier: 'medium', relativeSpeed: impact }
+      : impact;
+    const tier = hit.tier || 'medium';
+    const amount = Math.max(1, Number(hit.amount) || 1);
+    this.invuln = 1.45;
+    this.shieldDelay = 4.8;
+    this.instability = 1.6;
+    this.hitFlash = 0.55;
 
-    let dmg = amount;
+    const absorbRatio = tier === 'light' ? 0.9 : tier === 'heavy' ? 0.25 : 0.55;
+    let hullDamage = amount * (1 - absorbRatio);
     if (this.shieldActive) {
-      dmg *= 0.5;
-      this.energy = Math.max(0, this.energy - amount * 0.4);
+      hullDamage *= 0.72;
+      this.energy = Math.max(0, this.energy - amount * 0.35);
     }
+
+    let absorbed = 0;
     let shieldBroken = false;
     if (this.shield > 0) {
-      const absorbed = Math.min(this.shield, dmg);
+      const intended = amount * absorbRatio;
+      absorbed = Math.min(this.shield, intended);
       this.shield -= absorbed;
-      dmg -= absorbed;
+      hullDamage += Math.max(0, intended - absorbed);
       if (this.shield <= 0.01) { this.shield = 0; shieldBroken = true; }
     }
-    if (dmg > 0) this.hull = Math.max(0, this.hull - dmg);
 
-    this.engine.addShake(0.5 + Math.min(1, amount / 30) * 0.7);
+    // Nessun impatto singolo deve uccidere una nave integra: il danno allo
+    // scafo è limitato, ma resta letale se l'integrità è già compromessa.
+    hullDamage = Math.min(hullDamage, 55);
+    if (hullDamage > 0) this.hull = Math.max(0, this.hull - hullDamage);
+
+    this.engine.addShake((tier === 'heavy' ? 0.9 : tier === 'light' ? 0.35 : 0.6) + Math.min(0.7, amount / 60));
+    this.lastImpact = { tier, amount, relativeSpeed: hit.relativeSpeed || 0, hullDamage, absorbed, source, at: performance.now() };
     if (this.hull <= 0) {
       this.alive = false;
-      return { destroyed: true, shieldBroken, damage: amount, source };
+      return { destroyed: true, shieldBroken, damage: amount, hullDamage, absorbed, tier, source };
     }
-    return { destroyed: false, shieldBroken, damage: amount, source };
+    return { destroyed: false, shieldBroken, damage: amount, hullDamage, absorbed, tier, source };
   }
 
   repairHull(amount) {

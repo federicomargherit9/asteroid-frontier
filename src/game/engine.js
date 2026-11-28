@@ -178,6 +178,8 @@ export class Engine {
     this.buildNebulae();
     this.buildSunSprite();
     this.buildSpeedDust();
+    this.buildDeepDust();
+    this.buildMeteorShower();
     this.buildMenuScene();
 
     this.onResize = this.resize.bind(this);
@@ -346,6 +348,99 @@ export class Engine {
     this.scene.add(this.speedDust);
   }
 
+  buildDeepDust() {
+    const count = 420;
+    const rand = mulberry32(5521);
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      pos[i * 3] = (rand() - 0.5) * 2800;
+      pos[i * 3 + 1] = (rand() - 0.5) * 1800;
+      pos[i * 3 + 2] = -rand() * 4200;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0x8fb8d4, size: 2.2, transparent: true, opacity: 0.24,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.deepDust = new THREE.Points(geo, mat);
+    this.deepDust.frustumCulled = false;
+    this.scene.add(this.deepDust);
+  }
+
+  buildMeteorShower() {
+    this.meteors = [];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    for (let i = 0; i < 10; i += 1) {
+      const mat = new THREE.LineBasicMaterial({
+        color: i % 3 === 0 ? 0xffd0a0 : 0xbfe9ff,
+        transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const line = new THREE.Line(geo.clone(), mat);
+      line.visible = false;
+      line.frustumCulled = false;
+      this.scene.add(line);
+      this.meteors.push({ line, life: 0, max: 1, vel: new THREE.Vector3(), len: 20 });
+    }
+    this.meteorTimer = 7 + Math.random() * 9;
+    this.eclipse = 0;
+    this.eclipseTimer = 55 + Math.random() * 40;
+  }
+
+  spawnMeteor() {
+    const slot = this.meteors.find((m) => m.life <= 0);
+    if (!slot) return;
+    const side = Math.random() > 0.5 ? 1 : -1;
+    const start = this.camera.position.clone().add(new THREE.Vector3(side * (280 + Math.random() * 420), 90 + Math.random() * 240, -450 - Math.random() * 500));
+    slot.vel.set(-side * (80 + Math.random() * 120), -70 - Math.random() * 90, 140 + Math.random() * 180);
+    slot.len = 16 + Math.random() * 28;
+    slot.max = 0.8 + Math.random() * 0.8;
+    slot.life = slot.max;
+    slot.line.position.copy(start);
+    slot.line.visible = true;
+    slot.line.material.opacity = 0.65;
+    const arr = slot.line.geometry.attributes.position.array;
+    arr[0] = 0; arr[1] = 0; arr[2] = 0;
+    arr[3] = -slot.vel.x * 0.12; arr[4] = -slot.vel.y * 0.12; arr[5] = -slot.vel.z * 0.12;
+    slot.line.geometry.attributes.position.needsUpdate = true;
+  }
+
+  updateAtmosphere(dt) {
+    if (this.deepDust) {
+      this.deepDust.position.z = (this.deepDust.position.z + dt * 14) % 900;
+      this.deepDust.rotation.z += dt * 0.0015;
+    }
+    this.meteorTimer -= dt;
+    if (this.meteorTimer <= 0) {
+      this.meteorTimer = 9 + Math.random() * 18;
+      const burst = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < burst; i += 1) setTimeout(() => this.spawnMeteor(), i * 180);
+    }
+    this.meteors.forEach((m) => {
+      if (m.life <= 0) { m.line.visible = false; return; }
+      m.life -= dt;
+      m.line.position.addScaledVector(m.vel, dt);
+      m.line.material.opacity = Math.max(0, m.life / m.max) * 0.65;
+      if (m.life <= 0) m.line.visible = false;
+    });
+
+    this.eclipseTimer -= dt;
+    if (this.eclipseTimer <= 0) {
+      this.eclipseTimer = 80 + Math.random() * 70;
+      this.eclipse = 1;
+    }
+    this.eclipse = Math.max(0, this.eclipse - dt * 0.12);
+    if (!this.menuActive) {
+      this.sun.intensity = 2.1 + Math.sin(this.time * 0.06) * 0.12 - this.eclipse * 1.25;
+      this.ambient.intensity = 0.95 + Math.sin(this.time * 0.045) * 0.05 - this.eclipse * 0.18;
+      this.nebulaSprites.forEach((sp, i) => {
+        sp.position.x += Math.sin(this.time * 0.01 + i) * dt * 0.35;
+        sp.material.opacity += (0.08 + (i % 3) * 0.045 - this.eclipse * 0.02 - sp.material.opacity) * Math.min(1, dt * 0.2);
+      });
+    }
+  }
+
   /* ---------------- menu ---------------- */
   buildMenuScene() {
     this.menuGroup = new THREE.Group();
@@ -455,6 +550,7 @@ export class Engine {
 
   updateEnvironment(dt) {
     this.time += dt;
+    this.updateAtmosphere(dt);
     if (this.starGroup) this.starGroup.position.copy(this.camera.position);
     // Giove cresce progressivamente durante il settore
     if (!this.menuActive) {

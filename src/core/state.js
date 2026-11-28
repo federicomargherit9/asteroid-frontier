@@ -2,6 +2,7 @@
    PERSISTENT GAME STATE — salvataggi, potenziamenti, risorse
    ========================================================= */
 import { ZONES, TOTAL_CHECKPOINTS } from './story.js';
+import { DEFAULT_BINDINGS, cloneBindings } from './bindings.js';
 
 export const SAVE_KEY = 'asteroid-frontier-save-v1';
 
@@ -87,13 +88,19 @@ const DEFAULT_SAVE = () => ({
   logs: [],
   zoneStars: [0, 0, 0, 0, 0, 0],
   cosmetics: { hull: '#2c3d58', accent: '#5fe7ff', light: '#5fe7ff' },
-  settings: { music: 0.55, sfx: 0.8, comms: 0.7, quality: 'auto', invertY: false },
+  settings: {
+    music: 0.55, sfx: 0.8, comms: 0.7, quality: 'auto', invertY: false,
+    bindings: cloneBindings(DEFAULT_BINDINGS),
+  },
   stats: {
     distance: 0, time: 0, avoided: 0, crystals: 0, collisions: 0,
     runs: 0, deaths: 0, scans: 0, logsFound: 0, nukesFired: 0, ionTime: 0,
   },
   endingSeen: false,
   chapter1Complete: false,
+  manualSeen: false,
+  midCheckpoint: null,
+  commsLog: [],
 });
 
 function deepMerge(base, extra) {
@@ -136,6 +143,37 @@ export class GameState {
       console.warn('Impossibile salvare i progressi.', err);
       return false;
     }
+  }
+
+  /** Salva una comunicazione nell'archivio riascoltabile. */
+  logComms(entry) {
+    if (!entry || !entry.text) return;
+    this.data.commsLog.push({
+      speaker: entry.speaker || 'BASE DI CONTROLLO',
+      text: entry.text,
+      zone: entry.zone || '',
+      at: entry.at || Date.now(),
+    });
+    if (this.data.commsLog.length > 120) this.data.commsLog.splice(0, this.data.commsLog.length - 120);
+    this.save();
+  }
+
+  setMidCheckpoint(zone, distance) {
+    this.data.midCheckpoint = { zone, distance: Math.max(0, Math.round(distance)) };
+    this.save();
+  }
+
+  clearMidCheckpoint() {
+    if (this.data.midCheckpoint) {
+      this.data.midCheckpoint = null;
+      this.save();
+    }
+  }
+
+  midCheckpointFor(zone) {
+    const mid = this.data.midCheckpoint;
+    if (!mid || mid.zone !== zone) return 0;
+    return Math.max(0, Math.min(ZONES[zone].length - 50, mid.distance || 0));
   }
 
   reset() {
@@ -210,16 +248,17 @@ export class GameState {
   }
 
   /* ---------- derived ship stats ---------- */
-  maxSpeed() { return 128 + (this.level('engine') - 1) * 13; }
-  cruiseSpeed() { return 84 + (this.level('engine') - 1) * 8; }
-  minSpeed() { return 46; }
+  maxSpeed() { return 68 + (this.level('engine') - 1) * 6; }
+  cruiseSpeed() { return 42 + (this.level('engine') - 1) * 4; }
+  maneuverSpeed() { return 20 + (this.level('engine') - 1) * 1.5; }
+  minSpeed() { return 14; }
   accel() { return 190 + (this.level('maneuver') - 1) * 38; }
-  strafeMax() { return 78 + (this.level('maneuver') - 1) * 10; }
+  strafeMax() { return 54 + (this.level('maneuver') - 1) * 8; }
   shieldMax() { return 100 + (this.level('shield') - 1) * 28; }
   shieldRegen() { return 1.4 + (this.level('shield') - 1) * 0.55; }
   energyMax() { return 100 + (this.level('booster') - 1) * 8; }
   energyRegen() { return 5.5 + (this.level('booster') - 1) * 0.8; }
-  boostPower() { return 1.9 + (this.level('booster') - 1) * 0.12; }
+  boostPower() { return 1.55 + (this.level('booster') - 1) * 0.1; }
   radarRange() { return 330 + (this.level('sensors') - 1) * 85; }
   repairRate() { return (this.level('repair') - 1) * 0.35; }
   checkpointRepair() { return 12 + (this.level('repair') - 1) * 5; }
@@ -240,6 +279,8 @@ export class GameState {
     this.data.endingSeen = false;
     this.data.chapter1Complete = false;
     this.data.zoneStars = [0, 0, 0, 0, 0, 0];
+    this.data.midCheckpoint = null;
+    this.data.commsLog = [];
     this.data.resources = { crystals: 0, materials: 0, data: 0, samples: 0 };
     this.data.upgrades = {
       engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
@@ -277,6 +318,7 @@ export class GameState {
     this.data.checkpoint = Math.min(TOTAL_CHECKPOINTS, Math.max(this.data.checkpoint, zoneIdx + 1));
     this.data.zone = Math.max(this.data.zone, Math.min(ZONES.length - 1, zoneIdx + 1));
     this.data.highestZone = Math.max(this.data.highestZone, Math.min(ZONES.length - 1, zoneIdx + 1));
+    this.data.midCheckpoint = null;
     this.save();
     return stars;
   }

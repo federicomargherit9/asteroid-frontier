@@ -15,11 +15,11 @@ export const ZONES = [
     name: 'ORBITA DI MARTE',
     title: 'Partenza da Marte',
     tagline: 'Il decollo dalla stazione orbitale Ares. La fascia è ancora lontana.',
-    length: 6000,
-    density: 3.0,
+    length: 11000,
+    density: 2.6,
     minR: 5, maxR: 17,
-    bigChance: 0.05,
-    speed: [40, 76],
+    bigChance: 0.04,
+    speed: [18, 34],
     palette: {
       fog: 0x0a1420, fogDensity: 0.00075,
       nebula: [0x143a5e, 0x2a4d70], star: 0xdce9ff,
@@ -47,11 +47,11 @@ export const ZONES = [
     name: 'PERIFERIA DELLA FASCIA',
     title: 'Periferia della Fascia',
     tagline: 'La densità aumenta. Gli asteroidi non hanno più dimensioni uniformi.',
-    length: 6000,
-    density: 4.2,
+    length: 12500,
+    density: 3.5,
     minR: 4, maxR: 22,
-    bigChance: 0.09,
-    speed: [44, 88],
+    bigChance: 0.07,
+    speed: [20, 38],
     palette: {
       fog: 0x0b1424, fogDensity: 0.00085,
       nebula: [0x1b3450, 0x4a5c78], star: 0xcfdff2,
@@ -77,11 +77,11 @@ export const ZONES = [
     name: 'FASCIA CENTRALE',
     title: 'Fascia Centrale',
     tagline: 'Il cuore della fascia. Detriti, relitti e le prime anomalie gravitazionali.',
-    length: 6000,
-    density: 5.4,
+    length: 14000,
+    density: 4.6,
     minR: 3, maxR: 26,
-    bigChance: 0.12,
-    speed: [48, 96],
+    bigChance: 0.1,
+    speed: [22, 42],
     palette: {
       fog: 0x101728, fogDensity: 0.001,
       nebula: [0x3b2c58, 0x1f3c58], star: 0xbfd4ea,
@@ -108,11 +108,11 @@ export const ZONES = [
     name: 'ZONA DELLE ANOMALIE',
     title: 'Zona delle Anomalie',
     tagline: 'Nebulose, campi instabili, visibilità ridotta. Lo spazio non obbedisce più.',
-    length: 6000,
-    density: 4.6,
+    length: 13500,
+    density: 3.9,
     minR: 4, maxR: 24,
-    bigChance: 0.1,
-    speed: [46, 104],
+    bigChance: 0.08,
+    speed: [22, 44],
     palette: {
       fog: 0x1a1030, fogDensity: 0.0016,
       nebula: [0x5b2f7a, 0x2a4f78], star: 0xc9c0f0,
@@ -139,11 +139,11 @@ export const ZONES = [
     name: 'REGIONE DI GIOVE',
     title: 'Regione di Giove',
     tagline: 'Giove domina il cielo. Gli asteroidi diventano montagne.',
-    length: 6000,
-    density: 5.8,
+    length: 15000,
+    density: 4.9,
     minR: 5, maxR: 30,
-    bigChance: 0.16,
-    speed: [50, 110],
+    bigChance: 0.13,
+    speed: [24, 48],
     palette: {
       fog: 0x121a2c, fogDensity: 0.00095,
       nebula: [0x3d4f74, 0x6b4a3a], star: 0xdfe8ff,
@@ -170,11 +170,11 @@ export const ZONES = [
     name: 'IL MISTERO',
     title: 'Il Mistero',
     tagline: 'L\'ultimo tratto. La origine del segnale. E una scelta.',
-    length: 6000,
-    density: 4.8,
+    length: 13000,
+    density: 4.1,
     minR: 4, maxR: 26,
-    bigChance: 0.12,
-    speed: [52, 112],
+    bigChance: 0.1,
+    speed: [24, 46],
     palette: {
       fog: 0x1c1428, fogDensity: 0.0011,
       nebula: [0x6b3a86, 0x2f6280], star: 0xe6dcff,
@@ -196,6 +196,66 @@ export const ZONES = [
     ],
   },
 ];
+
+/* Dettagli narrativi, checkpoint intermedi e comunicazioni ambientali. */
+const ZONE_DETAILS = [
+  {
+    objectiveDetail: 'Uscire dall\'orbita marziana e verificare i sistemi prima della fascia. Il primo tratto è volutamente tranquillo: serve a prendere confidenza con la nave.',
+    midpoint: { name: 'BOA DI ROTTA ARES-2', text: 'La boa di rotta conferma la traiettoria. I propulsori sono stabili e il primo tratto è completato. La fascia è più vicina.' },
+    ambient: [
+      { at: 0.32, speaker: 'ORION', text: 'Marte occupa ancora il quadrante posteriore. La luce del Sole impiega dodici minuti a raggiungerci, comandante.' },
+      { at: 0.58, speaker: 'BASE DI CONTROLLO', text: 'Telemetria nominale. Approfitti della calma per osservare i detriti: anche i corpi piccoli raccontano la storia della fascia.' },
+      { at: 0.82, speaker: 'ORION', text: 'Ho registrato una variazione minima del campo magnetico. Nulla di preoccupante. Per ora.' },
+    ],
+  },
+  {
+    objectiveDetail: 'Attraversare la periferia dove gli asteroidi cambiano dimensione. La stazione Alpha è il punto di raccolta dati prima della fascia centrale.',
+    midpoint: { name: 'BOA DI RICERCA LYRA', text: 'La boa Lyra è ancora attiva dopo sessant\'anni. I suoi sensori hanno registrato il passaggio di qualcosa che non era una roccia.' },
+    ambient: [
+      { at: 0.3, speaker: 'ORION', text: 'La composizione delle rocce cambia. Meno ghiaccio, più metalli. Qualcuno ha già estratto da questi corpi, molto tempo fa.' },
+      { at: 0.55, speaker: 'BASE DI CONTROLLO', text: 'Le ricordiamo che la priorità è il segnale, non il recupero. Ma se trova un relitto, la commissione vuole saperlo.' },
+      { at: 0.8, speaker: 'ORION', text: 'Rilevo una scia di particelle ionizzate. Non corrisponde a nessuna rotta conosciuta.' },
+    ],
+  },
+  {
+    objectiveDetail: 'Entrare nel cuore della fascia, esplorare il relitto Helios-9 e documentare le prime anomalie gravitazionali.',
+    midpoint: { name: 'RELIEF BETA · CAMERA DI DECOMPRESSIONE', text: 'La camera di decompressione della Helios-9 è ancora alimentata. Dentro, l\'aria è ferma da vent\'anni.' },
+    ambient: [
+      { at: 0.28, speaker: 'BASE DI CONTROLLO', text: 'La fascia centrale è un archivio. Ogni roccia è un frammento del Sistema Solare primordiale. Lo tratti con rispetto.' },
+      { at: 0.52, speaker: 'ORION', text: 'Anomalia gravitazionale a prua. Se i comandi diventano imprecisi, attivi lo stabilizzatore con Q. Consuma energia, ma la terrà in rotta.' },
+      { at: 0.76, speaker: 'BASE DI CONTROLLO', text: 'Il segnale pulsa in modo regolare. Non è rumore. È una voce che aspetta una risposta.' },
+    ],
+  },
+  {
+    objectiveDetail: 'Attraversare il campo instabile, identificare i droni sentinella e raggiungere l\'avamposto Gamma.',
+    midpoint: { name: 'AVAMPOSTO GAMMA · NODO SENSORI', text: 'Il nodo sensori dell\'avamposto è ancora attivo. Ha registrato una presenza che si muove tra le anomalie.' },
+    ambient: [
+      { at: 0.26, speaker: 'ORION', text: 'La polvere rifrange la luce in modo anomalo. Sto compensando. La visibilità resterà ridotta per un tratto.' },
+      { at: 0.5, speaker: 'BASE DI CONTROLLO', text: 'Se il segnale si interrompe, non è sola. Orion resta con lei. La commissione non può prometterle altro.' },
+      { at: 0.74, speaker: 'ORION', text: 'I droni non attaccano per primi. Osservano. Se ne seleziona uno sul radar con T, posso seguirne la rotta.' },
+    ],
+  },
+  {
+    objectiveDetail: 'Superare il campo di Giove, attraversare la tempesta e raggiungere la struttura oltre la luna più esterna.',
+    midpoint: { name: 'PORTA DI GIOVE · STAZIONE DI RIFORNIMENTO', text: 'La stazione di rifornimento è deserta. I serbatoi sono pieni, come se qualcuno avesse preparato il passaggio.' },
+    ambient: [
+      { at: 0.28, speaker: 'ORION', text: 'Giove domina il cielo. La sua gravità curva le traiettorie degli asteroidi e anche la nostra, di poco.' },
+      { at: 0.54, speaker: 'BASE DI CONTROLLO', text: 'La commissione ha autorizzato la fase finale. Qualunque cosa trovi, la registri. La verità appartiene alla missione.' },
+      { at: 0.78, speaker: 'ORION', text: 'La struttura oltre il campo è regolare. Troppo regolare per essere naturale.' },
+    ],
+  },
+  {
+    objectiveDetail: 'Raggiungere l\'ORIGINE del segnale e scegliere cosa riportare alla Terra. È l\'ultimo tratto della missione A.F.-01.',
+    midpoint: { name: 'ORIGINE · SOGLIA ESTERNA', text: 'La soglia esterna del Faro assorbe la luce. Ogni strumento registra qualcosa di diverso. Da qui, la nave non è più sola.' },
+    ambient: [
+      { at: 0.28, speaker: 'ORION', text: 'Le comunicazioni con la Terra sono sempre più deboli. Resterò io a parlare, comandante. Fino alla fine.' },
+      { at: 0.52, speaker: 'BASE DI CONTROLLO', text: '{name}... se riceve... il segnale non è... è un messaggio... risponda...' },
+      { at: 0.76, speaker: 'ORION', text: 'La struttura ci osserva. Non con ostilità. Con una pazienza che dura da prima che esistessimo.' },
+    ],
+  },
+];
+
+ZONES.forEach((zone, i) => Object.assign(zone, ZONE_DETAILS[i]));
 
 export const SECTORS = ZONES.map((z) => z.name);
 

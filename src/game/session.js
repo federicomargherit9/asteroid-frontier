@@ -38,6 +38,9 @@ export class GameSession {
     this.nearestDistance = 999;
     this.scanProgress = 0;
     this.scanTarget = null;
+    this.scanHint = '';
+    this.selectedTarget = null;
+    this.approachActive = false;
     this.zoneTime = 0;
     this.avoided = 0;
     this.scans = 0;
@@ -47,16 +50,23 @@ export class GameSession {
     this.checkpointActive = false;
     this.ionEmptyWarned = false;
     this.firedIntro = new Set();
+    this.ambientFired = new Set();
     this.tutorialShown = new Set();
+    this.midCheckpointDone = false;
+    this.droneAlerted = false;
+    this.anomalyIntensity = 0;
+    this.resumeDistance = 0;
     this.hideWorld();
     this.hud.hide();
   }
 
   /* ---------------- lifecycle ---------------- */
-  start(zoneIdx = 0) {
+  start(zoneIdx = 0, resumeDistance = null) {
     const idx = Math.max(0, Math.min(ZONES.length - 1, zoneIdx));
+    const resume = resumeDistance == null ? this.state.midCheckpointFor(idx) : resumeDistance;
     this.zoneIdx = idx;
     this.zone = ZONES[idx];
+    this.resumeDistance = Math.max(0, Math.min(this.zone.length - 100, resume));
     this.active = true;
     this.paused = false;
     this.dead = false;
@@ -68,9 +78,16 @@ export class GameSession {
     this.scans = 0;
     this.scanProgress = 0;
     this.scanTarget = null;
+    this.scanHint = '';
+    this.selectedTarget = null;
+    this.approachActive = false;
     this.nearestDistance = 999;
     this.firedIntro = new Set();
+    this.ambientFired = new Set();
     this.tutorialShown = new Set();
+    this.midCheckpointDone = false;
+    this.droneAlerted = false;
+    this.anomalyIntensity = 0;
     this.msgCooldown = 0;
     this.objective = this.zone.objective;
     this.nextCheckpointName = this.zone.checkpoint.name;
@@ -82,9 +99,10 @@ export class GameSession {
     this.engine.menuActive = false;
     this.showWorld();
 
-    this.world.reset(idx);
-    this.hazards.reset(idx);
-    this.ship.reset(0, idx);
+    const startProgress = this.resumeDistance / this.zone.length;
+    this.world.reset(idx, this.resumeDistance);
+    this.hazards.reset(idx, startProgress);
+    this.ship.reset(-this.resumeDistance, idx);
     this.ship.applyCosmetics(this.state.data.cosmetics);
     this.weapons.reset();
     this.effects.clear();
@@ -98,10 +116,17 @@ export class GameSession {
     this.audio.setMusicMode('ambient');
     this.audio.setEngine(0.4, false, true);
 
-    this.missionProgress = this.zoneOffset(idx) / ZONE_TOTAL;
+    this.missionProgress = (this.zoneOffset(idx) + this.resumeDistance) / ZONE_TOTAL;
+    this.zone.intro.forEach((line, i) => { if (line.at <= startProgress) this.firedIntro.add(i); });
+    (this.zone.ambient || []).forEach((line, i) => { if (line.at <= startProgress) this.ambientFired.add(i); });
+    this.midCheckpointDone = startProgress >= 0.5;
+    this.hud.setTutorialAction([], null);
     this.snapCamera();
     this.updateHudOnce();
     this.hud.toast(`${this.zone.name} · ${(this.zone.length / 100).toFixed(0)} KM`, '', 3.2);
+    if (this.resumeDistance > 0) {
+      this.say('ORION', `Ripresa dal checkpoint intermedio, comandante {name}. Integrità e rotta ripristinate.`, 5, 1);
+    }
   }
 
   zoneOffset(idx) {
@@ -166,15 +191,95 @@ export class GameSession {
       x: this.input.axisX,
       y: (this.state.data.settings.invertY ? -1 : 1) * this.input.axisY,
       throttle: this.input.accelInput,
+      emergency: this.input.accelerateHeld,
+      maneuver: this.input.maneuverHeld,
       boost: this.input.boostHeld,
       shield: this.input.shieldHeld,
       ion: this.input.ionHeld,
+      stabilize: this.input.stabilizeHeld,
+      anomaly: null,
     };
   }
 
   handleActions() {
     if (this.input.consume('nuke')) this.fireNuke();
     if (this.input.consume('cockpit')) this.toggleCockpit();
+    if (this.input.consume('target')) this.cycleTarget();
+    if (this.input.consume('approach')) this.toggleApproach();
+  }
+
+  say(speaker, text, duration = 6, priority = 0) {
+    const clean = fmt(String(text || ''), this.state.nickname).trim();
+    if (!clean) return;
+    this.hud.comms(speaker, clean, duration, priority);
+    const recent = this.state.data.commsLog.slice(-4);
+    if (!recent.some((entry) => entry.text === clean)) {
+      this.state.logComms({ speaker, text: clean, zone: this.zone?.name || '' });
+    }
+  }
+
+  setSelected(target) {
+    this.selectedTarget = target && target.alive !== false ? target : null;
+    if (!this.selectedTarget) return;
+    if (this.selectedTarget.type === 'drone') {
+      this.say('ORION', 'Contatto selezionato. Sto tracciando la rotta del drone sul radar.', 4.5, 1);
+      this.hud.toast('DRONE SELEZIONATO · T PER CAMBIARE CONTATTO', 'warn', 2.2);
+    } else if (this.selectedTarget.sci) {
+      this.say('BASE DI CONTROLLO', 'Corpo scientifico selezionato. R per l\'avvicinamento assistito, E per la scansione.', 5, 1);
+      this.hud.toast('OBIETTIVO SCIENTIFICO SELEZIONATO', 'good', 2.2);
+    } else {
+      this.hud.toast('BERSAGLIO SELEZIONATO', '', 1.6);
+    }
+  }
+
+  cycleTarget() {
+    const candidates = [];
+    if (this.hazards.drone?.alive) candidates.push(this.hazards.drone);
+    candidates.push(...this.world.sciTargets.filter((a) => a.alive && !a.scanned));
+    candidates.push(...this.world.obstacles.filter((a) => a.alive && a.big && a.type !== 'drone'));
+    if (!candidates.length) {
+      this.hud.toast('NESSUN CONTATTO UTILE SUL RADAR', 'warn', 1.8);
+      return;
+    }
+    candidates.sort((a, b) => a.mesh.position.distanceTo(this.ship.pos) - b.mesh.position.distanceTo(this.ship.pos));
+    const idx = candidates.indexOf(this.selectedTarget);
+    this.setSelected(candidates[(idx + 1) % candidates.length]);
+  }
+
+  selectRadarAt(nx, ny) {
+    const range = this.state.radarRange();
+    const wx = this.ship.pos.x + nx * range;
+    const wz = this.ship.pos.z + ny * range;
+    const candidates = [
+      ...(this.hazards.drone?.alive ? [this.hazards.drone] : []),
+      ...this.world.sciTargets.filter((a) => a.alive && !a.scanned),
+      ...this.world.obstacles.filter((a) => a.alive && a.type !== 'drone'),
+    ];
+    let best = null;
+    let bestD = range * 0.22;
+    for (const a of candidates) {
+      const d = Math.hypot(a.mesh.position.x - wx, a.mesh.position.z - wz);
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    if (best) this.setSelected(best);
+  }
+
+  toggleApproach() {
+    const target = this.selectedTarget;
+    if (!target || !target.sci || target.scanned) {
+      this.hud.toast('SELEZIONA UN CORPO SCIENTIFICO SUL RADAR', 'warn', 2.2);
+      return;
+    }
+    if (this.ship.approachTarget === target) {
+      this.ship.clearApproach();
+      this.approachActive = false;
+      this.hud.toast('AVVICINAMENTO ASSISTITO ANNULLATO', '', 2);
+      return;
+    }
+    this.ship.setApproach(target);
+    this.approachActive = true;
+    this.hud.toast('AVVICINAMENTO ASSISTITO · MODALITÀ MANOVRA', 'good', 2.6);
+    this.say('ORION', 'Avvicinamento assistito attivo. Riduco la spinta e correggo la rotta. Si fermi a distanza di sicurezza per la scansione.', 4.5, 1);
   }
 
   toggleCockpit() {
@@ -231,6 +336,9 @@ export class GameSession {
 
     this.handleActions();
     const ctrl = this.readControls();
+    const anomaly = this.hazards.sampleAnomaly(this.ship.pos);
+    ctrl.anomaly = anomaly;
+    this.anomalyIntensity = anomaly?.intensity || 0;
     this.ship.update(dt, ctrl, {
       centerX: this.world.centerX(this.ship.pos.z),
       halfW: 158,
@@ -247,7 +355,7 @@ export class GameSession {
     this.hazards.update(dt, this.ship, {
       onWarning: (type, text) => {
         this.hud.bossBanner(text[0], 3.2);
-        this.hud.comms('ORION', fmt(text[1] || '', this.state.nickname), 4.5);
+        this.say('ORION', text[1] || '', 5, 2);
         this.audio.sfx('warning');
       },
       onEvent: (name) => this.hazardEvent(name),
@@ -264,9 +372,12 @@ export class GameSession {
       this.msgCooldown = 2.6;
     }
 
+    this.anomalyIntensity = this.hazards.anomalyIntensity || 0;
     this.handleCollisions(dt);
     this.handleScan(dt);
     this.updateStory();
+    this.updateMidCheckpoint();
+    this.updateDroneTracking();
     this.updateTutorial();
     this.updateObjective();
     this.updateCamera(dt);
@@ -277,7 +388,9 @@ export class GameSession {
     const speedRatio = this.ship.speed / Math.max(1, this.state.maxSpeed());
     this.engine.setSpeedDust(speedRatio, true, this.ship.boosting);
     this.audio.setEngine(speedRatio, this.ship.boosting, true);
-    const danger = Math.min(1, Math.max(this.hazards.warning ? 0.8 : 0, 1 - this.nearestDistance / 90));
+    const droneThreat = this.hazards.droneContact?.phase === 'pursuit' && this.hazards.droneContact.distance < 150;
+    const danger = Math.min(1, Math.max(this.hazards.warning ? 0.8 : 0, 1 - this.nearestDistance / 90, droneThreat ? 0.85 : 0, this.anomalyIntensity));
+    this.hud.setDanger(danger > 0.55);
     this.audio.update(dt, { danger, active: true });
     if (danger > 0.75 && this.audio.musicMode !== 'danger') this.audio.setMusicMode('danger');
     else if (danger < 0.4 && this.audio.musicMode === 'danger') this.audio.setMusicMode('ambient');
@@ -315,24 +428,45 @@ export class GameSession {
       const hitR = a.radius * 0.8 + shipR;
       if (d < hitR && !a.hit) {
         a.hit = true;
-        let dmg = a.damage * (0.6 + Math.min(1.3, ship.speed / 150) * 0.5);
-        if (a.type === 'drone') dmg = a.damage;
-        const result = ship.damage(Math.round(dmg), a.type);
+        const obstacleVel = a.vel || { x: 0, y: 0, z: 0 };
+        const relativeSpeed = Math.hypot(
+          ship.vx - obstacleVel.x,
+          ship.vy - obstacleVel.y,
+          -ship.speed - obstacleVel.z,
+        );
+        const tier = relativeSpeed < 28 ? 'light' : relativeSpeed < 62 ? 'medium' : 'heavy';
+        const tierFactor = tier === 'light' ? 0.7 : tier === 'medium' ? 1.35 : 2.35;
+        const amount = a.type === 'drone'
+          ? 16 + relativeSpeed * 0.22
+          : a.damage * tierFactor * (0.72 + Math.min(1.25, relativeSpeed / 78));
+        const result = ship.damage({ amount: Math.round(amount), tier, relativeSpeed }, a.type);
         const mid = a.mesh.position.clone().lerp(ship.pos, 0.5);
-        this.effects.impact(mid, a.type === 'drone' ? 0xff5a4a : 0xffc08a);
+        this.effects.impact(mid, a.type === 'drone' ? 0xff5a4a : tier === 'heavy' ? 0xff6a55 : 0xffc08a);
+        this.effects.sparks(mid, tier === 'heavy' ? 0xff8a6a : 0xffd0a0, tier === 'heavy' ? 18 : 9, 26);
         this.audio.sfx('hit');
-        this.hud.damageFlash();
+        this.hud.damageFlash(tier);
         this.state.data.stats.collisions += 1;
+        this.nearestDistance = Math.max(0, surface);
+
         if (result) {
+          const severity = tier === 'heavy' ? 'GRAVE' : tier === 'medium' ? 'MEDIO' : 'LIEVE';
+          this.hud.toast(`COLLISIONE ${severity} · -${Math.round(result.hullDamage || 0)} INTEGRITÀ`, tier === 'heavy' ? 'danger' : 'warn', 2.4);
           if (result.shieldBroken) this.hud.toast('SCUDO COLLASSATO', 'danger', 2.2);
+          if (tier !== 'light') {
+            const msg = tier === 'heavy'
+              ? 'Impatto grave, comandante. Struttura compromessa: riduca subito la velocità e attivi lo scudo.'
+              : 'Impatto medio. Lo scudo ha assorbito parte dell\'urto; verifichi l\'integrità dello scafo.';
+            this.say('BASE DI CONTROLLO', msg, 5, tier === 'heavy' ? 3 : 2);
+          }
           if (result.destroyed) { this.die(); return; }
         }
+
         if (a.type === 'drone') {
           a.alive = false;
           this.hud.toast('UNITÀ OSTILE DISTRUTTA', 'good', 2);
         } else {
           const push = ship.pos.clone().sub(a.mesh.position).normalize();
-          const force = a.big ? 3 : 10;
+          const force = a.big ? 3 : tier === 'heavy' ? 16 : 10;
           ship.vx += push.x * force;
           ship.vy += push.y * force;
           a.vel.addScaledVector(push, a.big ? 1 : 14);
@@ -343,9 +477,14 @@ export class GameSession {
   }
 
   applyDamage(hit) {
-    this.hud.damageFlash();
+    if (!hit || this.dead) return;
+    const impact = typeof hit === 'number' ? { amount: hit, tier: 'medium' } : hit;
+    const result = this.ship.damage(impact, impact.source || 'hazard');
+    if (!result) return;
+    this.hud.damageFlash(result.tier || 'medium');
     this.state.data.stats.collisions += 1;
-    if (hit.destroyed) this.die();
+    this.hud.toast(`DANNO ${result.tier === 'heavy' ? 'GRAVE' : 'DA IMPATTO'} · -${Math.round(result.hullDamage || 0)} INTEGRITÀ`, 'warn', 2.2);
+    if (result.destroyed) this.die();
   }
 
   die() {
@@ -385,30 +524,70 @@ export class GameSession {
     this.audio.sfx('scanDone');
     this.hud.toast(isNew ? 'REGISTRAZIONE RECUPERATA' : 'DATI GIÀ ARCHIVIATI', 'good', 3);
     if (log) {
-      this.hud.comms(`REGISTRAZIONE · ${log.title}`, `"${log.text}"`, 8);
+      this.say(`REGISTRAZIONE · ${log.title}`, `"${log.text}"`, 9, 2);
     }
+    this.say('BASE DI CONTROLLO', 'Relitto recuperato. I dati sono nell\'archivio scientifico, comandante.', 5, 1);
     this.effects.explosion(w.position.clone(), 0.6, 0x5fe7ff);
     this.hud.bossBanner('MISSIONE SECONDARIA COMPLETATA', 2.8);
   }
 
   handleScan(dt) {
-    const target = this.world.scanTarget;
-    this.scanTarget = target && !target.scanned ? target : null;
-    if (!this.scanTarget) {
+    const nearest = this.world.scanTarget;
+    let target = this.selectedTarget && this.selectedTarget.sci ? this.selectedTarget : nearest;
+    if (target && (!target.alive || target.scanned)) target = null;
+    this.scanTarget = target;
+
+    if (!target) {
+      this.ship.scanning = false;
+      this.scanHint = '';
       this.scanProgress = Math.max(0, this.scanProgress - dt * 1.5);
+      if (this.ship.approachTarget && (!this.ship.approachTarget.alive || this.ship.approachTarget.scanned)) {
+        this.ship.clearApproach();
+        this.approachActive = false;
+      }
       return;
     }
-    const slow = this.ship.speed < this.state.cruiseSpeed() * 1.06;
+
+    const distance = target.mesh.position.distanceTo(this.ship.pos);
+    const approach = this.ship.approachTarget === target;
+    this.approachActive = approach;
+    const slow = this.ship.speed < this.state.cruiseSpeed() * 1.06 || approach;
+
+    if (distance > 70) {
+      this.ship.scanning = false;
+      this.scanProgress = Math.max(0, this.scanProgress - dt * 0.7);
+      this.scanHint = approach
+        ? `AVVICINAMENTO ASSISTITO · ${(distance / 100).toFixed(1)} KM`
+        : 'SELEZIONA CON T · AVVICINATI CON R · SCANSIONE CON E';
+      this.hud.hint(approach ? 'Avvicinamento assistito in corso' : 'Corpo scientifico fuori portata: R per avvicinarti', 2);
+      return;
+    }
+
     if (!slow) {
-      this.hud.hint('Rallenta per avviare la scansione scientifica', 2);
+      this.ship.scanning = false;
+      this.scanHint = 'RALLENTA CON CTRL PER LA SCANSIONE';
+      this.hud.hint('Rallenta in modalità manovra per avviare la scansione scientifica', 2);
       this.scanProgress = Math.max(0, this.scanProgress - dt);
       return;
     }
-    this.hud.hint('Tieni premuto E per scansionare il corpo celeste', 2);
-    if (this.input.scanHeld) {
-      // aggancio magnetico: la nave rallenta automaticamente durante la scansione
-      this.ship.speed = Math.min(this.ship.speed, this.state.cruiseSpeed() * 0.55);
-      this.scanProgress += dt / 2.1;
+
+    if (!target.scanObjectiveNotified) {
+      target.scanObjectiveNotified = true;
+      const entry = SCIENCE.find((s) => s.id === target.scanId);
+      this.say('BASE DI CONTROLLO', `Obiettivo scientifico a portata: ${entry?.title || 'corpo non catalogato'}. Mantenga la distanza e avvii la scansione.`, 6, 1);
+    }
+
+    const scanning = this.input.scanHeld;
+    this.ship.scanning = scanning;
+    this.scanHint = scanning
+      ? `SCANSIONE IN CORSO · ${Math.round(this.scanProgress * 100)}%`
+      : `TIENI PREMUTO E PER SCANSIONARE · ${Math.round(this.scanProgress * 100)}%`;
+    this.hud.hint('Tieni premuto E per completare la scansione scientifica', 2);
+
+    if (scanning) {
+      // aggancio magnetico: la nave resta ferma e precisa durante la scansione
+      this.ship.speed = Math.min(this.ship.speed, this.state.maneuverSpeed() * 0.35);
+      this.scanProgress += dt / 2.6;
       this.audio.setEngine(0.25, false, true);
       if (this.scanProgress >= 1) {
         this.scanProgress = 0;
@@ -419,15 +598,17 @@ export class GameSession {
           this.scans += 1;
           this.audio.sfx('scanDone');
           this.hud.toast(`SCOPERTA: ${entry.title}`, 'good', 3.6);
-          this.hud.comms('ORION', fmt(
-            isNew
-              ? `Dati archiviati, comandante {name}. "${entry.title}" è ora nel database scientifico.`
-              : `Nuova scansione completata. I dati confermano il record già presente, {name}.`,
-            this.state.nickname,
-          ), 6);
+          this.say('ORION', isNew
+            ? `Dati archiviati, comandante {name}. "${entry.title}" è ora nel database scientifico. ${entry.text}`
+            : `Nuova scansione completata. I dati confermano il record già presente, {name}.`, 8, 2);
           this.hud.bossBanner('ANALISI COMPLETATA', 2.4);
+          this.ship.clearApproach();
+          this.approachActive = false;
+          this.selectedTarget = null;
         }
         this.scanTarget = null;
+        this.ship.scanning = false;
+        this.scanHint = '';
       }
     } else {
       this.scanProgress = Math.max(0, this.scanProgress - dt * 0.9);
@@ -446,29 +627,75 @@ export class GameSession {
     this.zone.intro.forEach((line, i) => {
       if (p >= line.at && !this.firedIntro.has(i)) {
         this.firedIntro.add(i);
-        this.hud.comms(line.speaker, fmt(line.text, this.state.nickname), 6.4);
+        this.say(line.speaker, line.text, 7, 1);
+      }
+    });
+    (this.zone.ambient || []).forEach((line, i) => {
+      if (p >= line.at && !this.ambientFired.has(i)) {
+        this.ambientFired.add(i);
+        const dangerous = this.hazards.warning || this.hazards.droneContact?.phase === 'pursuit';
+        this.say(line.speaker, line.text, 7, dangerous ? 0 : 0);
       }
     });
   }
 
+  updateMidCheckpoint() {
+    if (this.zoneIdx < 0 || this.midCheckpointDone || this.checkpointActive || this.world.checkpointFired) return;
+    const progress = Math.min(1, this.ship.distance / this.zone.length);
+    if (progress < 0.5) return;
+    this.midCheckpointDone = true;
+    this.state.setMidCheckpoint(this.zoneIdx, this.ship.distance);
+    this.ship.repairHull(14);
+    this.ship.shield = Math.min(this.state.shieldMax(), this.ship.shield + 20);
+    this.audio.sfx('checkpoint');
+    this.hud.toast('CHECKPOINT INTERMEDIO · SALVATAGGIO AUTOMATICO', 'good', 3.2);
+    this.hud.bossBanner(this.zone.midpoint?.name || 'CHECKPOINT INTERMEDIO', 3);
+    if (this.zone.midpoint) this.say('BASE DI CONTROLLO', this.zone.midpoint.text, 7, 1);
+  }
+
+  updateDroneTracking() {
+    const contact = this.hazards.droneContact;
+    if (!contact || !contact.identified) {
+      this.droneAlerted = false;
+      return;
+    }
+    if (contact.phase === 'pursuit' && contact.distance < 170 && !this.droneAlerted) {
+      this.droneAlerted = true;
+      this.say('ORION', 'Il drone ha cambiato rotta. Sta puntando verso di noi: manovra evasiva consigliata, comandante.', 5, 3);
+      this.audio.sfx('warning');
+    } else if (contact.phase !== 'pursuit' || contact.distance > 240) {
+      this.droneAlerted = false;
+    }
+  }
+
   updateTutorial() {
-    if (this.zoneIdx !== 0) return;
+    if (this.zoneIdx !== 0 || this.resumeDistance > 80) return;
     const steps = [
-      [1.2, 'A / D manovra laterale · W / S quota · SHIFT accelera'],
-      [9, 'Raccogli i cristalli ◈ e i materiali per potenziare la nave'],
-      [18, 'Gli asteroidi con l\'alone ciano possono essere scansionati'],
-      [27, 'F cannone ionico · G carica nucleare · C cockpit · M mappa · ESC pausa'],
+      { t: 2, action: 'left', text: 'A / D per la manovra laterale. W / S per salire e scendere.' },
+      { t: 12, action: 'accelerate', text: 'SHIFT attiva la modalità EMERGENZA e accelera. La crociera resta moderata.' },
+      { t: 24, action: 'brake', text: 'CTRL passa alla modalità MANOVRA: velocità ridotta e controlli più precisi.' },
+      { t: 38, action: 'boost', text: 'SPAZIO è la manovra evasiva: impulso breve, consuma energia.' },
+      { t: 54, action: 'target', text: 'T seleziona i contatti sul radar. Il radar è cliccabile anche con il mouse.' },
+      { t: 70, action: 'approach', text: 'Su un asteroide scientifico, R avvia l\'avvicinamento assistito.' },
+      { t: 88, action: 'scan', text: 'A distanza di sicurezza, tieni premuto E per completare la scansione.' },
+      { t: 106, action: 'stabilize', text: 'Nelle anomalie tieni premuto Q: lo stabilizzatore consuma energia ma corregge la rotta.' },
+      { t: 124, action: 'map', text: 'M apre la mappa dettagliata. F1 riapre questo manuale in ogni momento.' },
     ];
-    steps.forEach(([t, text], i) => {
-      if (this.zoneTime >= t && !this.tutorialShown.has(i)) {
+    steps.forEach((step, i) => {
+      if (this.zoneTime >= step.t && !this.tutorialShown.has(i)) {
         this.tutorialShown.add(i);
-        this.hud.hint(text, 7);
+        this.hud.setTutorialAction(this.input.codesFor(step.action), step.text);
+        setTimeout(() => {
+          if (this.active && this.tutorialShown.has(i)) this.hud.setTutorialAction([], null);
+        }, 9000);
       }
     });
   }
 
   updateObjective() {
     if (this.hazards.salvage) this.objective = 'Raggiungi il beacon di recupero prima che si spenga';
+    else if (this.ship.approachTarget) this.objective = 'Avvicinamento assistito — raggiungi la distanza di scansione';
+    else if (this.anomalyIntensity > 0.12) this.objective = 'Campo gravitazionale instabile — Q per stabilizzare';
     else if (this.scanTarget) this.objective = 'Corpo scientifico rilevato — rallenta e scansiona';
     else if (this.world.scanTarget === null && this.ship.distance > this.zone.length * 0.15 && this.ship.distance < this.zone.length * 0.9) {
       this.objective = this.zone.objective;
@@ -489,9 +716,17 @@ export class GameSession {
         break;
       case 'anomaly-enter':
         this.hud.toast('CAMPO GRAVITAZIONALE — CONTROLLI INSTABILI', 'danger', 2.6);
+        this.say('BASE DI CONTROLLO', 'Comandante, è entrata in un campo gravitazionale instabile. La traiettoria devia: tenga premuto Q per stabilizzare la nave.', 6, 3);
+        break;
+      case 'anomaly-exit':
+        this.hud.toast('USCITA DAL CAMPO GRAVITAZIONALE', 'good', 2);
         break;
       case 'drone-spawn':
-        this.hud.comms('ORION', fmt('Comandante {name}, unità non identificata in avvicinamento. Non risponde. Suggerisco di abbatterla.', this.state.nickname), 5);
+        this.say('ORION', 'Comandante {name}, unità non identificata in avvicinamento. Non risponde ai protocolli. Sto analizzando la firma per identificarla.', 6, 2);
+        break;
+      case 'drone-identified':
+        this.say('ORION', 'Drone sentinella identificato. Firma nota, ma senza insegne. Lo sto tracciando sul radar: T per selezionarlo.', 6, 2);
+        this.hud.bossBanner('DRONE IDENTIFICATO', 2.6);
         break;
       case 'drone-destroyed':
         this.hud.toast('DRONE NEUTRALIZZATO', 'good', 2);
@@ -500,15 +735,16 @@ export class GameSession {
         this.hud.toast('IL DRONE HA PERSO LA TRACCIA', 'good', 2);
         break;
       case 'giant-start':
-        this.hud.comms('ORION', fmt('Corpo roccioso gigante frammentato davanti a noi. Cerchi un varco, {name}.', this.state.nickname), 5);
+        this.say('ORION', 'Corpo roccioso gigante frammentato davanti a noi. Cerchi un varco, {name}.', 6, 2);
         break;
       case 'salvage-start':
-        this.hud.comms('ORION', fmt('Beacon di soccorso attivo, comandante {name}. Ha 22 secondi per raggiungerlo.', this.state.nickname), 5);
+        this.say('ORION', 'Beacon di soccorso attivo, comandante {name}. Ha 22 secondi per raggiungerlo.', 6, 2);
         break;
       case 'salvage-success':
         this.state.addResources({ crystals: 90, materials: 35, data: 6, samples: 3 });
         this.hud.toast('RECUPERO COMPLETATO · +90 CRISTALLI', 'good', 3.4);
         this.hud.bossBanner('MISSIONE SECONDARIA COMPLETATA', 2.8);
+        this.say('BASE DI CONTROLLO', 'Recupero completato. Le risorse sono a bordo, comandante. Ottimo lavoro.', 4.5, 1);
         break;
       case 'salvage-fail':
         this.hud.toast('BEACON SPENTO — RECUPERO PERDUTO', 'warn', 2.6);
@@ -521,6 +757,7 @@ export class GameSession {
   reachCheckpoint() {
     if (this.checkpointActive) return;
     this.checkpointActive = true;
+    this.midCheckpointDone = true;
     this.audio.sfx('checkpoint');
     this.audio.stopBeam();
     this.weapons.ionActive = false;
@@ -540,8 +777,10 @@ export class GameSession {
       samples: 2,
     });
     this.ship.refillAtCheckpoint();
+    this.state.clearMidCheckpoint();
     this.engine.scene.fog.density = this.zone.palette.fogDensity;
     this.flushStats();
+    this.say('BASE DI CONTROLLO', `Checkpoint raggiunto, comandante {name}. Dati di volo trasmessi alla Terra. Integrità e scudo ripristinati.`, 6, 2);
 
     const isLast = this.zoneIdx >= ZONES.length - 1;
     const payload = {

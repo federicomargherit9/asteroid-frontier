@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { ZONES } from '../core/story.js';
 
 const SCHEDULE = {
-  0: [{ at: 0.58, type: 'storm', mild: true }],
-  1: [{ at: 0.46, type: 'anomaly' }, { at: 0.8, type: 'storm' }],
-  2: [{ at: 0.26, type: 'anomaly' }, { at: 0.55, type: 'giant' }, { at: 0.82, type: 'storm' }],
-  3: [{ at: 0.28, type: 'storm' }, { at: 0.52, type: 'drone' }, { at: 0.74, type: 'anomaly' }],
-  4: [{ at: 0.24, type: 'giant' }, { at: 0.44, type: 'drone' }, { at: 0.62, type: 'storm' }, { at: 0.84, type: 'salvage' }],
-  5: [{ at: 0.3, type: 'anomaly' }, { at: 0.5, type: 'storm' }, { at: 0.7, type: 'drone' }, { at: 0.86, type: 'salvage' }],
+  0: [{ at: 0.18, type: 'salvage' }, { at: 0.44, type: 'storm', mild: true }, { at: 0.72, type: 'anomaly' }],
+  1: [{ at: 0.16, type: 'anomaly' }, { at: 0.36, type: 'drone' }, { at: 0.58, type: 'storm' }, { at: 0.8, type: 'salvage' }],
+  2: [{ at: 0.14, type: 'anomaly' }, { at: 0.32, type: 'giant' }, { at: 0.5, type: 'drone' }, { at: 0.68, type: 'storm' }, { at: 0.86, type: 'salvage' }],
+  3: [{ at: 0.14, type: 'drone' }, { at: 0.32, type: 'anomaly' }, { at: 0.5, type: 'storm' }, { at: 0.68, type: 'giant' }, { at: 0.86, type: 'salvage' }],
+  4: [{ at: 0.12, type: 'giant' }, { at: 0.3, type: 'drone' }, { at: 0.46, type: 'anomaly' }, { at: 0.64, type: 'storm' }, { at: 0.84, type: 'salvage' }],
+  5: [{ at: 0.18, type: 'anomaly' }, { at: 0.36, type: 'drone' }, { at: 0.54, type: 'storm' }, { at: 0.72, type: 'giant' }, { at: 0.9, type: 'salvage' }],
 };
 
 const WARNINGS = {
@@ -44,10 +44,13 @@ export class Hazards {
     this.wreckAnomalyMats = [];
   }
 
-  reset(zoneIdx) {
+  reset(zoneIdx, startProgress = 0) {
     this.zoneIdx = zoneIdx;
     this.zone = ZONES[zoneIdx];
     this.fired = {};
+    this.anomalyIntensity = 0;
+    this.anomalyField = null;
+    this.droneContact = null;
     this.warning = null;
     this.anomalies.forEach((a) => this.removeAnomaly(a));
     this.anomalies = [];
@@ -58,18 +61,18 @@ export class Hazards {
     this.baseFog = this.zone.palette.fogDensity;
     this.engine.scene.fog.density = this.baseFog;
     this.removeDrone();
-    this.schedule = (SCHEDULE[zoneIdx] || []).map((s) => ({
-      ...s,
-      done: false,
-      at: Math.min(0.94, Math.max(0.08, s.at + (Math.random() - 0.5) * 0.06)),
-    }));
+    this.schedule = (SCHEDULE[zoneIdx] || []).map((s) => {
+      const at = Math.min(0.94, Math.max(0.08, s.at + (Math.random() - 0.5) * 0.05));
+      return { ...s, done: at <= startProgress - 0.02, at };
+    });
     // evento imprevisto aggiuntivo nei settori avanzati
     if (zoneIdx >= 2 && Math.random() < 0.42) {
       const pool = ['storm', 'drone', 'anomaly'];
+      const at = 0.15 + Math.random() * 0.65;
       this.schedule.push({
         type: pool[Math.floor(Math.random() * pool.length)],
-        at: 0.15 + Math.random() * 0.65,
-        done: false,
+        at,
+        done: at <= startProgress - 0.02,
         extra: true,
       });
     }
@@ -85,6 +88,11 @@ export class Hazards {
   }
 
   removeDrone() {
+    if (this.drone) {
+      const idx = this.world.obstacles.indexOf(this.drone);
+      if (idx >= 0) this.world.obstacles.splice(idx, 1);
+    }
+    this.droneContact = null;
     if (this.drone && this.drone.mesh) {
       this.scene.remove(this.drone.mesh);
       this.drone.mesh.traverse?.((o) => {
@@ -207,36 +215,60 @@ export class Hazards {
     const pos = new THREE.Vector3(this.world.centerX(z) + (Math.random() - 0.5) * 45, 0, z);
     group.position.copy(pos);
     this.group.add(group);
-    this.anomalies.push({ group, pos: pos.clone(), radius, age: 0, inside: false });
+    this.anomalies.push({ group, pos: pos.clone(), radius, age: 0, inside: false, seed: Math.random() * Math.PI * 2 });
     this.world.pois.push({ type: 'anomaly', name: 'Anomalia gravitazionale', z, discovered: true });
     cb?.onEvent?.('anomaly-spawn');
   }
 
+  /** Campo gravitazionale percepito in una posizione; usato dalla fisica della nave. */
+  sampleAnomaly(pos) {
+    let best = null;
+    for (const a of this.anomalies) {
+      const dx = a.pos.x - pos.x;
+      const dy = a.pos.y - pos.y;
+      const dz = a.pos.z - pos.z;
+      const d = Math.max(1, Math.hypot(dx, dy, dz));
+      const range = a.radius * 1.65;
+      if (d > range) continue;
+      const falloff = 1 - d / range;
+      const pulse = 0.62 + 0.38 * Math.sin(performance.now() * 0.0018 + a.seed);
+      const intensity = Math.min(1, falloff * 1.35) * pulse;
+      if (!best || intensity > best.intensity) {
+        best = { intensity, x: dx / d, y: dy / d, anomaly: a };
+      }
+    }
+    return best;
+  }
+
   updateAnomalies(dt, ship, cb) {
     let inside = false;
+    let maxIntensity = 0;
+    let field = null;
     for (const a of this.anomalies) {
       a.age += dt;
       a.group.rotation.y += dt * 0.05;
       a.group.children.forEach((c) => { if (c.userData.spin) c.rotation.z += dt * c.userData.spin; });
       const d = a.pos.distanceTo(ship.pos);
-      const inField = d < a.radius * 1.25;
-      if (inField) {
+      const sample = this.sampleAnomaly(ship.pos);
+      const near = d < a.radius * 1.25;
+      if (near) {
         inside = true;
-        const pull = ship.pos.clone().sub(a.pos).normalize().multiplyScalar(-26);
-        ship.vx += pull.x * dt * 1.4;
-        ship.vy += pull.y * dt * 1.4 + Math.sin(performance.now() * 0.003) * 12 * dt;
+        if (sample && sample.intensity > maxIntensity) { maxIntensity = sample.intensity; field = sample; }
         if (!a.inside) {
           a.inside = true;
-          cb?.onEvent?.('anomaly-enter');
+          cb?.onEvent?.('anomaly-enter', { intensity: sample?.intensity || 0.5 });
           this.audio?.sfx('alarm');
         }
       } else if (a.inside && d > a.radius * 1.5) {
         a.inside = false;
+        cb?.onEvent?.('anomaly-exit');
       }
     }
-    const targetFog = this.baseFog * (inside ? 2.6 : 1);
-    this.engine.scene.fog.density += (targetFog - this.engine.scene.fog.density) * Math.min(1, dt * 1.4);
+    this.anomalyIntensity = maxIntensity;
+    this.anomalyField = field;
     this.inAnomaly = inside;
+    const targetFog = this.baseFog * (inside ? 2.6 + maxIntensity * 1.4 : 1);
+    this.engine.scene.fog.density += (targetFog - this.engine.scene.fog.density) * Math.min(1, dt * 1.4);
   }
 
   /* ---------------- drone ---------------- */
@@ -279,6 +311,11 @@ export class Hazards {
       type: 'drone',
       hit: false,
       age: 0,
+      identified: false,
+      phase: 'shadow',
+      distance: 999,
+      heading: new THREE.Vector3(),
+      escape: new THREE.Vector3(),
       ring,
       eye,
     };
@@ -301,13 +338,51 @@ export class Hazards {
     d.mesh.rotation.x += dt * 0.8;
     d.mesh.rotation.y += dt * 0.6;
     d.ring.rotation.z += dt * 2.2;
-    const target = ship.pos.clone();
-    const delta = target.clone().sub(d.mesh.position);
-    const desired = delta.normalize().multiplyScalar(150);
-    d.vel.lerp(desired, Math.min(1, dt * 1.4));
-    d.mesh.position.addScaledVector(d.vel, dt);
-    d.mesh.position.y += Math.sin(performance.now() * 0.004) * 6 * dt;
-    if (d.age > 26) {
+
+    const delta = ship.pos.clone().sub(d.mesh.position);
+    d.distance = delta.length();
+    d.heading.copy(delta).normalize();
+    d.escape.copy(d.heading).multiplyScalar(-1);
+
+    if (!d.identified && (d.age > 2.2 || d.distance < this.state.radarRange() * 1.35)) {
+      d.identified = true;
+      cb?.onEvent?.('drone-identified');
+    }
+
+    if (d.age < 8) d.phase = 'shadow';
+    else if (d.age < 26) d.phase = 'pursuit';
+    else d.phase = 'evade';
+
+    let desired;
+    if (d.phase === 'shadow') {
+      const side = Math.sin(d.age * 0.7) * 70;
+      const target = new THREE.Vector3(ship.pos.x + side, ship.pos.y + 18, ship.pos.z - 120);
+      desired = target.sub(d.mesh.position).normalize().multiplyScalar(72);
+    } else if (d.phase === 'pursuit') {
+      desired = delta.normalize().multiplyScalar(88);
+    } else {
+      desired = d.escape.clone().multiplyScalar(110);
+    }
+    d.vel.lerp(desired, Math.min(1, dt * 0.85));
+    // Se il drone finisce dietro la nave, rientra nel settore davanti.
+    if (d.mesh.position.z > ship.pos.z + 80) {
+      d.mesh.position.z = ship.pos.z - 180;
+      d.mesh.position.x = ship.pos.x + (Math.random() - 0.5) * 90;
+      d.vel.set(0, 0, -40);
+    }
+    // La posizione è integrata da World.update, che gestisce anche le collisioni.
+
+    this.droneContact = {
+      type: 'drone',
+      identified: d.identified,
+      distance: d.distance,
+      phase: d.phase,
+      heading: { x: d.heading.x, y: d.heading.y },
+      escape: { x: d.escape.x, y: d.escape.y },
+      mesh: d.mesh,
+    };
+
+    if (d.age > 34) {
       this.removeDrone();
       cb?.onEvent?.('drone-escape');
     }

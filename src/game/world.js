@@ -251,10 +251,11 @@ export class World {
     return Math.sin(z * 0.0011) * 34 + Math.sin(z * 0.00037) * 18;
   }
 
-  reset(zoneIdx) {
+  reset(zoneIdx, startDistance = 0) {
     this.zoneIdx = zoneIdx;
     this.zone = ZONES[zoneIdx];
     this.length = this.zone.length;
+    this.startDistance = Math.max(0, Math.min(this.length - 100, startDistance));
 
     this.obstacles.forEach((a) => this.recycleAsteroid(a));
     this.obstacles.length = 0;
@@ -282,7 +283,7 @@ export class World {
     this.checkpointFired = false;
     this.emitAccum = 0;
 
-    this.spawnCursor = -320;
+    this.spawnCursor = -this.startDistance - 320;
     this.destroyedCount = 0;
 
     // stazione / checkpoint in fondo al settore
@@ -293,9 +294,10 @@ export class World {
 
     // asteroidi scientifici
     const sciIds = ZONE_SCIENCE[zoneIdx] || ZONE_SCIENCE[0];
-    const fracs = [0.34, 0.68];
-    sciIds.forEach((sid, i) => {
-      const z = -this.length * (fracs[i] ?? 0.5);
+    const fracs = [0.28, 0.58, 0.82];
+    fracs.forEach((frac, i) => {
+      const sid = sciIds[i % sciIds.length];
+      const z = -this.length * frac;
       const x = this.centerX(z) + (i % 2 === 0 ? -58 : 66);
       const y = (i % 2 === 0 ? 24 : -28);
       const ast = this.spawnAsteroid({ x, y, z, radius: 17, sci: true, scanId: sid });
@@ -332,7 +334,7 @@ export class World {
     });
 
     // sciame dimostrativo iniziale lontano
-    this.spawnCursor = -300;
+    if (this.spawnCursor > -300) this.spawnCursor = -300;
   }
 
   /* ---------------- spawn ---------------- */
@@ -492,7 +494,7 @@ export class World {
         }
       }
 
-      if (a.mesh.position.z > ship.pos.z + 140) {
+      if (a.type !== 'drone' && a.mesh.position.z > ship.pos.z + 140) {
         this.recycleAsteroid(a);
         this.obstacles.splice(i, 1);
         continue;

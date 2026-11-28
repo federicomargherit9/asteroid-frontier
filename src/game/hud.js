@@ -1,6 +1,7 @@
 /* =========================================================
    HUD — interfaccia di bordo, radar, comunicazioni
    ========================================================= */
+import { keyLabel } from '../core/bindings.js';
 export class HUD {
   constructor(audio) {
     this.audio = audio;
@@ -17,9 +18,19 @@ export class HUD {
       'boss-banner', 'boss-title', 'cockpit-frame',
       'cpf-zone', 'cpf-speed', 'cpf-target', 'cpf-shield', 'cpf-hull', 'cpf-energy',
       'cpf-alert', 'vignette', 'touch',
+      'damage-state', 'sensor-panel', 'sensor-text', 'sensor-phase',
+      'anomaly-panel', 'anomaly-bar', 'anomaly-val', 'anomaly-state',
+      'tutorial-guide', 'tutorial-key', 'tutorial-text', 'tutorial-keys', 'scan-fill',
     ];
     ids.forEach((id) => { this.el[id] = document.getElementById(id); });
     this.radarCtx = this.el.radar?.getContext('2d') || null;
+    this.el.radar?.addEventListener('pointerdown', (ev) => {
+      if (!this.lastSession) return;
+      const r = this.el.radar.getBoundingClientRect();
+      const nx = ((ev.clientX - r.left) / r.width - 0.5) * 2;
+      const ny = ((ev.clientY - r.top) / r.height - 0.5) * 2;
+      this.lastSession.selectRadarAt(nx, ny);
+    });
     this.radarAngle = 0;
     this.cache = {};
     this.commsQueue = [];
@@ -31,12 +42,19 @@ export class HUD {
     this.cockpit = false;
     this.warnText = null;
     this.scanVisible = false;
+    this.danger = false;
+    this.commsActiveItem = null;
+    this.commsGap = 0;
+    this.tutorialKey = null;
   }
 
   show() {
     this.el.hud?.classList.remove('hidden');
     if (document.body.classList.contains('touch-device')) {
       this.el.touch?.classList.remove('hidden');
+    }
+    if (this.commsActive && this.commsActiveItem) {
+      this.el.comms?.classList.remove('hidden');
     }
   }
 
@@ -65,9 +83,16 @@ export class HUD {
     this.el['scan-prompt']?.classList.add('hidden');
     this.el['boss-banner']?.classList.add('hidden');
     this.setCockpit(false, null);
-    this.el.vignette?.classList.remove('hit', 'boost');
+    this.el.vignette?.classList.remove('hit', 'boost', 'damage-light', 'damage-medium', 'damage-heavy');
+    this.el.hud?.classList.remove('critical', 'damage-light', 'damage-medium', 'damage-heavy');
+    this.setSensorContact(null);
+    this.setAnomaly(0, false);
+    this.setTutorialAction([], null);
     this.warnText = null;
     this.scanVisible = false;
+    this.danger = false;
+    this.commsActiveItem = null;
+    this.commsGap = 0;
   }
 
   setCockpit(enabled, values) {
@@ -105,15 +130,42 @@ export class HUD {
     this.toastTimers.push(t);
   }
 
-  comms(speaker, text, duration = 5.2) {
-    this.commsQueue.push({ speaker, text, duration });
+  /**
+   * Le comunicazioni sono sempre serializzate: una voce importante non viene
+   * mai interrotta. Le urgenti superano in coda quelle non urgenti.
+   */
+  comms(speaker, text, duration = 5.2, priority = 0) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    if (this.commsActiveItem && this.commsActiveItem.text === clean) return;
+    if (this.commsQueue.some((q) => q.text === clean)) return;
+    const entry = {
+      speaker,
+      text: clean,
+      duration: Math.max(duration, Math.min(12, clean.length * 0.052)),
+      priority,
+    };
+    const idx = this.commsQueue.findIndex((q) => q.priority < priority);
+    if (idx >= 0) this.commsQueue.splice(idx, 0, entry);
+    else this.commsQueue.push(entry);
+  }
+
+  setDanger(danger) {
+    this.danger = !!danger;
   }
 
   updateComms(dt) {
     if (!this.el.comms) return;
+    if (this.commsGap > 0) this.commsGap = Math.max(0, this.commsGap - dt);
     if (!this.commsActive) {
-      if (this.commsQueue.length === 0) return;
-      const next = this.commsQueue.shift();
+      if (this.commsQueue.length === 0 || this.commsGap > 0) return;
+      let index = 0;
+      if (this.danger) {
+        index = this.commsQueue.findIndex((q) => q.priority >= 1);
+        if (index < 0) return;
+      }
+      const next = this.commsQueue.splice(index, 1)[0];
+      this.commsActiveItem = next;
       this.el['comms-from'].textContent = next.speaker;
       this.el['comms-text'].textContent = next.text;
       this.el.comms.classList.remove('hidden');
@@ -124,7 +176,9 @@ export class HUD {
       this.commsTimer -= dt;
       if (this.commsTimer <= 0) {
         this.commsActive = false;
+        this.commsActiveItem = null;
         this.el.comms.classList.add('hidden');
+        this.commsGap = 0.35;
       }
     }
   }
@@ -148,10 +202,77 @@ export class HUD {
     this.bossTimer = duration;
   }
 
-  damageFlash() {
-    this.el.vignette?.classList.add('hit');
+  damageFlash(tier = 'light') {
+    const v = this.el.vignette;
+    if (!v) return;
+    v.classList.remove('damage-light', 'damage-medium', 'damage-heavy');
+    v.classList.add('hit', `damage-${tier}`);
     clearTimeout(this.flashT);
-    this.flashT = setTimeout(() => this.el.vignette?.classList.remove('hit'), 280);
+    this.flashT = setTimeout(() => v.classList.remove('hit', 'damage-light', 'damage-medium', 'damage-heavy'), tier === 'heavy' ? 520 : 320);
+  }
+
+  setDamageState(tier, hull = 100) {
+    const hud = this.el.hud;
+    if (!hud) return;
+    hud.classList.toggle('critical', hull < 30);
+    hud.classList.toggle('damage-medium', hull < 65 && hull >= 30);
+    hud.classList.toggle('damage-heavy', hull < 30);
+    const labels = {
+      light: 'IMPATTO LIEVE · SCAFO STABILE',
+      medium: 'IMPATTO MEDIO · VERIFICARE INTEGRITÀ',
+      heavy: 'IMPATTO GRAVE · DANNI STRUTTURALI',
+    };
+    if (this.el['damage-state']) {
+      this.el['damage-state'].textContent = tier ? labels[tier] : (hull < 30 ? 'INTEGRITÀ CRITICA' : '');
+      this.el['damage-state'].classList.toggle('hidden', !tier && hull >= 30);
+    }
+  }
+
+  setSensorContact(contact) {
+    this.sensorContact = contact;
+    const panel = this.el['sensor-panel'];
+    if (!panel) return;
+    if (!contact || !contact.identified) {
+      panel.classList.add('hidden');
+      return;
+    }
+    panel.classList.remove('hidden');
+    const phase = contact.phase === 'pursuit' ? 'INSEGUIMENTO' : contact.phase === 'evade' ? 'FUGA' : 'OSSERVAZIONE';
+    this.el['sensor-text'].textContent = `DRONE · ${(contact.distance / 100).toFixed(1)} KM`;
+    this.el['sensor-phase'].textContent = phase;
+    panel.classList.toggle('danger', contact.phase === 'pursuit');
+  }
+
+  setAnomaly(intensity, stabilizing = false) {
+    const panel = this.el['anomaly-panel'];
+    if (!panel) return;
+    const active = intensity > 0.02;
+    panel.classList.toggle('hidden', !active);
+    if (!active) return;
+    panel.classList.toggle('stabilized', stabilizing);
+    this.el['anomaly-bar'].style.width = `${Math.round(intensity * 100)}%`;
+    this.el['anomaly-val'].textContent = `${Math.round(intensity * 100)}%`;
+    this.el['anomaly-state'].textContent = stabilizing ? 'STABILIZZATORE ATTIVO' : 'CAMPO INSTABILE · Q PER STABILIZZARE';
+  }
+
+  setTutorialAction(codes, text) {
+    this.tutorialKey = codes && codes.length ? codes[0] : null;
+    const guide = this.el['tutorial-guide'];
+    const key = this.el['tutorial-key'];
+    const label = this.el['tutorial-text'];
+    const board = this.el['tutorial-keys'];
+    guide?.classList.toggle('hidden', !text);
+    if (key) {
+      key.classList.toggle('hidden', !text);
+      key.textContent = codes && codes.length ? keyLabel(codes[0]) : '—';
+    }
+    if (label) label.textContent = text || '';
+    if (board) {
+      board.classList.toggle('hidden', !text);
+      board.querySelectorAll('kbd').forEach((k) => {
+        k.classList.toggle('lit', !!text && (codes || []).includes(k.dataset.tutCode));
+      });
+    }
   }
 
   setBoostVisual(on) {
@@ -169,15 +290,16 @@ export class HUD {
     this.el['reticle-label'].textContent = label;
   }
 
-  setScan(visible, progress = 0) {
+  setScan(visible, progress = 0, hint = null) {
     const p = this.el['scan-prompt'];
     if (!p) return;
     p.classList.toggle('hidden', !visible);
     if (visible) {
       const b = p.querySelector('.scan-text span');
-      if (b) b.innerHTML = `RALLENTA E TIENI PREMUTO <em>E</em> · ${Math.round(progress * 100)}%`;
+      if (b) b.innerHTML = hint || `RALLENTA E TIENI PREMUTO <em>E</em> · ${Math.round(progress * 100)}%`;
       const ring = p.querySelector('.scan-ring');
       if (ring) ring.style.borderColor = progress > 0 ? `rgba(95,231,255,${0.4 + progress * 0.6})` : '';
+      if (this.el['scan-fill']) this.el['scan-fill'].style.width = `${Math.round(progress * 100)}%`;
     }
     this.scanVisible = visible;
   }
@@ -186,6 +308,7 @@ export class HUD {
     const e = this.el;
     const ship = session.ship;
     const st = session.state;
+    this.lastSession = session;
 
     this.updateComms(dt);
     if (this.hintTimer > 0) {
@@ -224,7 +347,15 @@ export class HUD {
 
     e['hud-speed'].textContent = ship.speedDisplay;
     e['throttle-fill'].style.width = `${Math.min(100, (ship.speed / (st.maxSpeed() * st.boostPower())) * 100)}%`;
-    e['speed-state'].textContent = ship.boosting ? 'IMPULSO' : ship.speed > st.cruiseSpeed() * 1.15 ? 'ACCELERAZIONE' : ship.speed < st.cruiseSpeed() * 0.8 ? 'DECELERAZIONE' : 'CROCIERA';
+    e['speed-state'].textContent = session.approachActive || ship.scanning
+      ? 'ESPLORAZIONE SCIENTIFICA'
+      : ship.boosting
+        ? 'EMERGENZA · IMPULSO'
+        : ship.mode === 'maneuver'
+          ? 'MANOVRA'
+          : ship.mode === 'emergency'
+            ? 'EMERGENZA'
+            : 'CROCIERA';
 
     e['res-crystals'].textContent = st.data.resources.crystals;
     e['res-materials'].textContent = st.data.resources.materials;
@@ -248,10 +379,15 @@ export class HUD {
 
     // prompt scansione
     if (session.scanTarget && !session.scanTarget.scanned) {
-      this.setScan(true, session.scanProgress);
+      this.setScan(true, session.scanProgress, session.scanHint);
     } else {
       this.setScan(false);
     }
+
+    // danno, sensori e anomalia
+    this.setDamageState(ship.hitFlash > 0 ? ship.lastImpact?.tier : null, hullPct);
+    this.setSensorContact(session.hazards.droneContact);
+    this.setAnomaly(session.hazards.anomalyIntensity || 0, ship.stabilizing);
 
     // radar
     this.drawRadar(session, dt);
@@ -261,8 +397,11 @@ export class HUD {
     if (session.hazards.warning) warn = session.hazards.warning.text;
     else if (session.hazards.salvageHud) {
       warn = `RECUPERO: ${Math.ceil(session.hazards.salvageHud.time)}s`;
-    } else if (session.hazards.inAnomaly) warn = 'CAMPO GRAVITAZIONALE INSTABILE';
-    else if (ship.hull < 30 && ship.alive) warn = 'INTEGRITÀ STRUTTURALE CRITICA';
+    } else if (session.hazards.inAnomaly) {
+      warn = ship.stabilizing ? 'STABILIZZATORE ATTIVO · ENERGIA IN CALO' : 'CAMPO GRAVITAZIONALE INSTABILE · Q PER STABILIZZARE';
+    } else if (session.hazards.droneContact?.identified && session.hazards.droneContact.phase === 'pursuit' && session.hazards.droneContact.distance < 160) {
+      warn = 'DRONE IN INSEGUIMENTO · MANOVRA EVASIVA';
+    } else if (ship.hull < 30 && ship.alive) warn = 'INTEGRITÀ STRUTTURALE CRITICA';
     else if (session.stormActive) warn = 'TEMPESTA DI DETRITI';
     this.setWarning(warn);
     this.setBoostVisual(ship.boosting);
@@ -307,6 +446,22 @@ export class HUD {
     ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R);
     ctx.stroke();
 
+    // interferenza gravitazionale
+    const interference = session.hazards.anomalyIntensity || 0;
+    if (interference > 0.03) {
+      ctx.save();
+      ctx.globalAlpha = 0.25 + interference * 0.4;
+      ctx.strokeStyle = 'rgba(178,124,255,0.7)';
+      for (let i = 0; i < 7; i += 1) {
+        const a = Math.random() * Math.PI * 2;
+        const r0 = R * (0.15 + Math.random() * 0.7);
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, 2 + Math.random() * 10, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // sweep
     const grad = ctx.createConicGradient
       ? ctx.createConicGradient(this.radarAngle, cx, cy)
@@ -349,6 +504,7 @@ export class HUD {
       ctx.stroke();
     });
 
+    const selected = session.selectedTarget;
     session.world.obstacles.forEach((a) => {
       if (!a.alive) return;
       const dist = a.mesh.position.distanceTo(ship.pos);
@@ -360,7 +516,30 @@ export class HUD {
       else if (a.sci) plot(a.mesh.position.x, a.mesh.position.z, '#55e6a5', 3.2, true);
       else if (a.big) plot(a.mesh.position.x, a.mesh.position.z, '#ff9a3c', 2.6, true);
       else plot(a.mesh.position.x, a.mesh.position.z, 'rgba(215,236,255,0.85)', 1.4, true);
+      if (selected === a) {
+        const px = cx + (a.mesh.position.x - ship.pos.x) * k;
+        const py = cy + (a.mesh.position.z - ship.pos.z) * k;
+        ctx.strokeStyle = a.type === 'drone' ? '#ff4d5e' : '#5fe7ff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(px, py, 7 + Math.sin(this.radarAngle * 3) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     });
+
+    // vettore di fuga del drone tracciato
+    const drone = session.hazards.drone;
+    if (drone && drone.alive && session.hazards.droneContact?.identified) {
+      const px = cx + (drone.mesh.position.x - ship.pos.x) * k;
+      const py = cy + (drone.mesh.position.z - ship.pos.z) * k;
+      const esc = session.hazards.droneContact.escape;
+      ctx.strokeStyle = 'rgba(255,77,94,0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + esc.x * 18, py + esc.y * 18);
+      ctx.stroke();
+    }
 
     session.world.collectibles.forEach((c) => {
       if (c.mesh.position.distanceTo(ship.pos) > range) return;
