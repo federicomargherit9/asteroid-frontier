@@ -94,6 +94,7 @@
         <p class="panel-text manual-intro">
           Legga con calma. Ogni comando ha una funzione precisa: la crociera è moderata, la manovra serve a osservare,
           l'emergenza a sopravvivere. Il manuale resta disponibile in volo con il pulsante <b>?</b> o <b>F1</b>.
+          In fondo trova il <b>simulatore di volo</b>: nessun rischio per lo scafo, solo addestramento.
         </p>
         <div class="manual-grid">
           <div class="manual-visual">
@@ -126,6 +127,41 @@
         <div class="manual-section">
           <div class="manual-section-title">MODALITÀ ESPLORAZIONE SCIENTIFICA</div>
           <p class="panel-text">Seleziona un corpo con l'alone ciano dal radar (<b>T</b> o clic sul radar), premi <b>R</b> per l'avvicinamento assistito, lascia che la nave si stabilizzi a distanza di sicurezza e tieni premuto <b>E</b> per la scansione. La barra di avanzamento conferma l'acquisizione dei dati.</p>
+        </div>
+        <div class="manual-section sim-section">
+          <div class="manual-section-title">SIMULATORE DI VOLO — ADDESTRAMENTO</div>
+          <p class="panel-text sim-intro">
+            Provi tutte le scorciatoie senza rischiare lo scafo. Avvia l'addestramento e la nave resta in volo mentre
+            preme ogni comando: la lista si illumina man mano che li usa. I comandi di sistema chiudono il manuale,
+            quindi ESC mette in pausa l'addestramento e il pulsante CHIUDI torna al volo.
+          </p>
+          <div class="sim-grid">
+            <div class="sim-column">
+              <div class="sim-stage">
+                <canvas id="sim-canvas"></canvas>
+                <div class="sim-overlay" id="sim-gate">
+                  <b id="sim-gate-title">SIMULATORE IN ATTESA</b>
+                  <span id="sim-gate-text">Nessun rischio per lo scafo: avvia l'addestramento, tieni la nave in volo e prova ogni comando.</span>
+                  <button class="btn primary" id="sim-gate-btn" data-action="sim-start">AVVIA ADDESTRAMENTO</button>
+                </div>
+              </div>
+              <div class="sim-readout">
+                <div><span>MODALITÀ</span><b id="sim-mode">CROCIERA</b></div>
+                <div><span>VELOCITÀ</span><b id="sim-speed">42 U/S</b></div>
+                <div><span>ASSETTO</span><b id="sim-attitude">STABILE</b></div>
+                <div class="wide"><span>ULTIMO COMANDO</span><b id="sim-last">—</b></div>
+              </div>
+            </div>
+            <div class="sim-side">
+              <div class="sim-progress-row"><span>COMANDI PROVATI</span><b id="sim-progress">0 / 18</b></div>
+              <div class="bar sim-bar"><i id="sim-progress-fill"></i></div>
+              <div class="sim-checklist" id="sim-checklist"></div>
+              <div class="sim-complete" id="sim-complete">TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO</div>
+              <div class="sim-actions">
+                <button class="btn ghost" data-action="sim-reset">AZZERA ADDESTRAMENTO</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="manual-actions">
           <button class="btn" data-action="manual-touch">VISTA TOUCH</button>

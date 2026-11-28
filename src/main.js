@@ -13,6 +13,7 @@ import { GameSession } from './game/session.js';
 import { Hangar } from './ui/hangar.js';
 import { MapView } from './ui/map.js';
 import { Cinematics } from './ui/cinematics.js';
+import { FlightSimulator } from './ui/simulator.js';
 
 /* ---------------- istanze ---------------- */
 const engine = new Engine(document.getElementById('scene'));
@@ -33,6 +34,7 @@ const session = new GameSession({
 const hangar = new Hangar(gameState, handleHangarChange);
 const mapView = new MapView();
 const cinematics = new Cinematics(engine);
+const simulator = new FlightSimulator(document.getElementById('sim-canvas'), { getBindings: () => bindings() });
 
 /* ---------------- stato UI ---------------- */
 let mode = 'boot';
@@ -133,6 +135,8 @@ function renderManual() {
     touchBtn.classList.toggle('hidden', !input.touchDevice);
     touchBtn.textContent = showTouch ? 'VISTA TASTIERA' : 'VISTA TOUCH';
   }
+  simulator.setBindings(b);
+  simulator.resize();
 }
 
 function openManual(returnTo = 'playing', preLaunch = false) {
@@ -144,10 +148,12 @@ function openManual(returnTo = 'playing', preLaunch = false) {
   renderManual();
   showScreen('screen-manual');
   mode = 'manual';
+  simulator.open();
   audio.sfx('ui');
 }
 
 function closeManual() {
+  simulator.close();
   if (manualPreLaunch) {
     manualPreLaunch = false;
     showMenu();
@@ -231,6 +237,7 @@ function boot() {
 
 /* ---------------- MENU ---------------- */
 function showMenu() {
+  simulator.close();
   mode = 'menu';
   bindingCapture = null;
   input.enabled = true;
@@ -306,6 +313,7 @@ function startMission() {
 }
 
 function launchMission(raw = gameState.nickname) {
+  simulator.close();
   gameState.data.manualSeen = true;
   gameState.save();
   if (session.active) session.stop();
@@ -811,6 +819,8 @@ function handleAction(action) {
       manualTouchView = !manualTouchView;
       renderManual();
       break;
+    case 'sim-start': simulator.start(); break;
+    case 'sim-reset': simulator.reset(); break;
     case 'reset-bindings':
       bindingCapture = null;
       input.enabled = true;
@@ -971,6 +981,7 @@ window.addEventListener('resize', () => {
   cinematics.resize();
   if (mode === 'map') mapView.resize();
   if (mode === 'hangar') hangar.resize();
+  if (mode === 'manual') simulator.resize();
 });
 
 function initAudioOnce() {
@@ -1040,7 +1051,7 @@ document.addEventListener('contextmenu', (e) => {
 if (import.meta.env.DEV) {
   window.__AF = {
     get mode() { return mode; },
-    session, gameState, engine, cinematics, hud, audio, input, mapView, hangar,
+    session, gameState, engine, cinematics, hud, audio, input, mapView, hangar, simulator,
     startZone, showMenu, openMap, closeMap, openManual, closeManual, openArchive,
     openSettings, showFinaleScreen, openHangar,
   };
