@@ -206,6 +206,8 @@ export class Ship {
     this.scanning = false;
     this.mode = 'cruise';
     this.stabilizing = false;
+    this.energyLocked = false;
+    this.repairing = false;
     this.anomalyIntensity = 0;
     this.approachTarget = null;
     this.approachDistance = Infinity;
@@ -238,6 +240,8 @@ export class Ship {
     this.scanning = false;
     this.mode = 'cruise';
     this.stabilizing = false;
+    this.energyLocked = false;
+    this.repairing = false;
     this.anomalyIntensity = 0;
     this.approachTarget = null;
     this.approachDistance = Infinity;
@@ -290,6 +294,7 @@ export class Ship {
     let steerY = ctrl.y;
     let target = st.cruiseSpeed();
     let maneuver = !!ctrl.maneuver;
+    this.repairing = !!ctrl.repair;
 
     if (approach) {
       const p = approach.mesh.position;
@@ -321,12 +326,19 @@ export class Ship {
       if (this.approachDistance < 130) this.speed = Math.max(0, this.speed - 32 * dt);
     }
 
-    if (ctrl.emergency && !maneuver) target = st.maxSpeed();
+    if (ctrl.repair) {
+      // Il comandante è impegnato nella riparazione: nessun comando manuale.
+      steerX = 0;
+      steerY = 0;
+      maneuver = false;
+      target = st.minSpeed();
+    }
+    if (ctrl.emergency && !maneuver && !ctrl.repair) target = st.maxSpeed();
     if (maneuver) target = approach ? target : st.maneuverSpeed();
-    this.mode = maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
+    this.mode = ctrl.repair ? 'repair' : maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
 
     this.boosting = false;
-    if (ctrl.boost && this.boostCharge > 1 && this.energy > 2 && !this.scanning) {
+    if (ctrl.boost && !this.energyLocked && !this.repairing && this.boostCharge > 1 && this.energy > 2 && !this.scanning) {
       this.boosting = true;
       this.mode = 'emergency';
       target = Math.max(target, st.maxSpeed() * st.boostPower());
@@ -355,7 +367,7 @@ export class Ship {
     /* ---- anomalia gravitazionale e stabilizzazione ---- */
     const anomaly = ctrl.anomaly;
     this.anomalyIntensity = anomaly?.intensity || 0;
-    this.stabilizing = !!(ctrl.stabilize && this.energy > 1 && this.anomalyIntensity > 0.03);
+    this.stabilizing = !!(ctrl.stabilize && !this.energyLocked && !this.repairing && this.energy > 1 && this.anomalyIntensity > 0.03);
     if (this.anomalyIntensity > 0.03) {
       const damp = this.stabilizing ? 0.1 : 1;
       const now = performance.now();
@@ -400,7 +412,15 @@ export class Ship {
 
     /* ---- energia, scudo, riparazione ---- */
     this.energy = Math.min(st.energyMax(), this.energy + st.energyRegen() * dt);
-    this.shieldActive = !!ctrl.shield && this.energy > 1;
+    // Dopo un'esaurimento totale i sistemi restano offline fino al 100%.
+    if (!this.energyLocked && this.energy <= 0.5) {
+      this.energy = 0;
+      this.energyLocked = true;
+    } else if (this.energyLocked && this.energy >= st.energyMax() - 0.5) {
+      this.energy = st.energyMax();
+      this.energyLocked = false;
+    }
+    this.shieldActive = !!ctrl.shield && !this.energyLocked && !this.repairing && this.energy > 1;
 
     if (this.shieldDelay <= 0) {
       this.shield = Math.min(st.shieldMax(), this.shield + st.shieldRegen() * dt);
@@ -506,7 +526,8 @@ export class Ship {
     this.shield = st.shieldMax();
     this.energy = st.energyMax();
     this.boostCharge = 100;
-    this.nukes = Math.max(this.nukes, Math.min(st.nukeMax(), this.nukes + 1));
+    // Le testate si ricaricano soltanto alle stazioni.
+    this.nukes = st.nukeMax();
   }
 
   consumeEnergy(v) {

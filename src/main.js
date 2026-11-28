@@ -875,6 +875,7 @@ function handleAction(action) {
     case 'gameover-menu': session.stop(); showMenu(); break;
     case 'close-map': closeMap(); break;
     case 'hud-map': openMap('playing'); break;
+    case 'hud-repair': if (mode === 'playing') session.startRepair(); break;
     case 'hud-view': if (mode === 'playing') session.toggleCockpit(); break;
     case 'hud-pause': if (mode === 'playing') showPauseScreen(); break;
     case 'skip-cinematic': cinematics.skip(); break;

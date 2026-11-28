@@ -89,7 +89,7 @@ export class Weapons {
     if (this.lockTarget) this.lockDistance = this.lockTarget.mesh.position.distanceTo(this.ship.pos);
 
     /* ----- cannone ionizzante ----- */
-    const wantIon = ctrl.ion && this.lockTarget && this.ship.energy > 1 && this.ship.alive;
+    const wantIon = ctrl.ion && !this.ship.energyLocked && !this.ship.repairing && this.lockTarget && this.ship.energy > 1 && this.ship.alive;
     if (wantIon) {
       if (!this.ionActive) {
         this.ionActive = true;
@@ -159,7 +159,7 @@ export class Weapons {
   fireNuke() {
     if (!this.ship.alive) return { ok: false, reason: 'NAVE INATTIVA' };
     if (this.nukeCooldown > 0) return { ok: false, reason: 'SISTEMA IN RICARICA' };
-    if (this.ship.nukes <= 0) return { ok: false, reason: 'MUNIZIONI ESAURITE' };
+    if (this.ship.nukes <= 0) return { ok: false, reason: 'MUNIZIONI ESAURITE · RIFORNIMENTO ALLA STAZIONE' };
     if (!this.lockTarget) return { ok: false, reason: 'NESSUN BERSAGLIO AGGANCIATO' };
     const t = this.torpedoes.find((x) => !x.active);
     if (!t) return { ok: false, reason: 'TUBA DI LANCIO OCCUPATA' };

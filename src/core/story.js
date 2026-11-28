@@ -332,6 +332,7 @@ export const CONTROLS_PC = [
   ['G', 'carica nucleare'],
   ['X', 'scudo di emergenza'],
   ['E', 'scansione scientifica (tieni premuto)'],
+  ['H', 'riparazione scafo (6,5 s, energia 100%, risorse)'],
   ['C', 'visualizza cockpit'],
   ['M', 'mappa missione'],
   ['ESC', 'pausa'],

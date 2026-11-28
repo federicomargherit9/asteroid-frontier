@@ -211,6 +211,7 @@ export class FlightSimulator {
     this.boost = 0;
     this.scan = 0;
     this.scanDone = 0;
+    this.repairTime = 0;
     this.assist = 0;
     this.targetIdx = 0;
     this.targetDistance = 128;
@@ -300,6 +301,10 @@ export class FlightSimulator {
       case 'shield':
         this.say('SCUDO ATTIVO');
         break;
+      case 'repair':
+        this.repairTime = 6.5;
+        this.say('RIPARAZIONE SCAFO · NAVE VULNERABILE');
+        break;
       case 'stabilize':
         this.say('STABILIZZATORE IN AZIONE');
         break;
@@ -357,6 +362,7 @@ export class FlightSimulator {
 
   update(dt) {
     if (this.chip.t > 0) this.chip.t -= dt;
+    if (this.repairTime > 0) this.repairTime = Math.max(0, this.repairTime - dt);
 
     const left = this.act('left');
     const right = this.act('right');
@@ -523,6 +529,7 @@ export class FlightSimulator {
     this.drawEffects(ctx, w, h);
     if (this.cockpit) this.drawCockpit(ctx, w, h);
     this.drawScanBar(ctx, w, h);
+    this.drawRepairBar(ctx, w, h);
     if (this.mapOverlay) this.drawMap(ctx, w, h);
     if (this.helpOverlay) this.drawHelp(ctx, w, h);
     if (this.flash > 0) {
@@ -700,6 +707,24 @@ export class FlightSimulator {
       ctx.arc(x, y, r.r, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  drawRepairBar(ctx, w, h) {
+    if (this.repairTime <= 0) return;
+    const bw = Math.min(200, w * 0.34);
+    const x = 14;
+    const y = h - 78;
+    const progress = 1 - this.repairTime / 6.5;
+    ctx.save();
+    ctx.font = '7px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255, 154, 60, 0.85)';
+    ctx.fillText('RIPARAZIONE SCAFO · COMANDI BLOCCATI', x, y - 6);
+    ctx.strokeStyle = 'rgba(255, 154, 60, 0.35)';
+    ctx.strokeRect(x, y, bw, 5);
+    ctx.fillStyle = 'rgba(255, 154, 60, 0.85)';
+    ctx.fillRect(x + 1, y + 1, (bw - 2) * progress, 3);
     ctx.restore();
   }
 

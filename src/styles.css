@@ -774,6 +774,13 @@ body.touch-device .sc-touch { display: block; }
 .tutorial-keys { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; opacity: 0.8; }
 .tutorial-keys .mkb-row kbd { min-width: 18px; height: 15px; font-size: 6px; padding: 0 3px; }
 
+.energy-lock { display: inline-block; margin-left: 4px; padding: 1px 4px; border: 1px solid rgba(255, 154, 60, 0.6); color: var(--orange); font-family: var(--mono); font-size: 5.5px; letter-spacing: 0.1em; animation: blink 1.2s infinite; }
+#repair-panel { position: fixed; left: 18px; top: 22%; z-index: 12; width: 240px; padding: 9px 11px; background: rgba(24, 12, 6, 0.9); border: 1px solid rgba(255, 154, 60, 0.6); pointer-events: none; }
+.rp-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.14em; color: var(--orange); }
+.rp-head b { color: var(--text); }
+.bar.rp-bar { height: 5px; margin: 6px 0 5px; background: rgba(255, 154, 60, 0.16); }
+.bar.rp-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8a4210, var(--orange)); box-shadow: 0 0 8px rgba(255, 154, 60, 0.6); }
+#rp-state { font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.08em; color: #ffd0a0; }
 .radar-hint { margin-top: 4px; font-family: var(--mono); font-size: 5.8px; letter-spacing: 0.1em; color: var(--cyan-dim); text-align: center; }
 #target-panel { position: fixed; right: 18px; top: 224px; z-index: 12; width: 196px; padding: 8px 10px; background: rgba(6, 18, 30, 0.9); border: 1px solid rgba(95, 231, 255, 0.45); pointer-events: none; }
 .tp-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.12em; color: var(--cyan-dim); }
@@ -806,6 +813,7 @@ body.touch-device .sc-touch { display: block; }
 .tbtn.stabilize { grid-column: 2; grid-row: 3; border-color: rgba(178, 124, 255, 0.5); color: var(--violet); }
 .tbtn.approach { grid-column: 3; grid-row: 3; border-color: rgba(85, 230, 165, 0.45); color: var(--green); }
 .tbtn.target { grid-column: 1; grid-row: 4; border-color: rgba(255, 154, 60, 0.45); color: var(--orange); }
+.tbtn.repair { grid-column: 2; grid-row: 4; border-color: rgba(255, 154, 60, 0.55); color: #ffc08a; }
 .touch-buttons { grid-template-rows: repeat(4, 1fr); height: 202px; width: 206px; }
 body.touch-device .hud-systems, body.touch-device .hud-res { bottom: 232px; }
 body.touch-device .hud-speed { bottom: 234px; }
@@ -826,6 +834,7 @@ body.touch-device .hud-speed { bottom: 234px; }
   #tutorial-guide { width: min(270px, 62vw); bottom: 30%; }
   .sensor-panel, .anomaly-panel { top: auto; bottom: 38%; right: 6px; width: 150px; }
   #target-panel { top: auto; bottom: 47%; right: 6px; width: 150px; }
+  #repair-panel { top: auto; bottom: 34%; left: 6px; width: 170px; }
   .radar-hint { font-size: 5px; }
 }
 

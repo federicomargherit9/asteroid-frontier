@@ -22,6 +22,7 @@ export class HUD {
       'anomaly-panel', 'anomaly-bar', 'anomaly-val', 'anomaly-state',
       'tutorial-guide', 'tutorial-key', 'tutorial-text', 'tutorial-keys', 'scan-fill',
       'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint',
+      'repair-panel', 'rp-fill', 'rp-pct', 'rp-state', 'energy-lock',
     ];
     ids.forEach((id) => { this.el[id] = document.getElementById(id); });
     this.radarCtx = this.el.radar?.getContext('2d') || null;
@@ -365,17 +366,34 @@ export class HUD {
     const nukes = Math.max(0, ship.nukes);
     if (this.cache.nukes !== nukes) { e['val-nuke'].textContent = nukes; this.cache.nukes = nukes; }
 
+    const repairPct = session.repairActive
+      ? Math.round((1 - session.repairTime / session.repairDuration) * 100)
+      : 0;
+    if (this.el['repair-panel']) {
+      this.el['repair-panel'].classList.toggle('hidden', !session.repairActive);
+      if (session.repairActive) {
+        if (this.el['rp-fill']) this.el['rp-fill'].style.width = `${repairPct}%`;
+        if (this.el['rp-pct']) this.el['rp-pct'].textContent = `${repairPct}%`;
+        if (this.el['rp-state']) this.el['rp-state'].textContent = 'COMANDI BLOCCATI · NAVE VULNERABILE';
+      }
+    }
+    this.el['energy-lock']?.classList.toggle('hidden', !ship.energyLocked);
+
     e['hud-speed'].textContent = ship.speedDisplay;
     e['throttle-fill'].style.width = `${Math.min(100, (ship.speed / (st.maxSpeed() * st.boostPower())) * 100)}%`;
     e['speed-state'].textContent = session.approachActive || ship.scanning
       ? 'ESPLORAZIONE SCIENTIFICA'
       : ship.boosting
         ? 'EMERGENZA · IMPULSO'
-        : ship.mode === 'maneuver'
-          ? 'MANOVRA'
-          : ship.mode === 'emergency'
-            ? 'EMERGENZA'
-            : 'CROCIERA';
+        : ship.mode === 'repair'
+          ? 'RIPARAZIONE'
+          : ship.energyLocked
+            ? 'ENERGIA IN RICARICA'
+            : ship.mode === 'maneuver'
+              ? 'MANOVRA'
+              : ship.mode === 'emergency'
+                ? 'EMERGENZA'
+                : 'CROCIERA';
 
     e['res-crystals'].textContent = st.data.resources.crystals;
     e['res-materials'].textContent = st.data.resources.materials;

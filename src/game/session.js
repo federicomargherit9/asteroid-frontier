@@ -59,6 +59,10 @@ export class GameSession {
     this.resumeDistance = 0;
     this.docking = false;
     this._stationTarget = null;
+    this.repairActive = false;
+    this.repairTime = 0;
+    this.repairDuration = 6.5;
+    this._energyLocked = false;
     this.hideWorld();
     this.hud.hide();
   }
@@ -93,6 +97,9 @@ export class GameSession {
     this.anomalyIntensity = 0;
     this.docking = false;
     this._stationTarget = null;
+    this.repairActive = false;
+    this.repairTime = 0;
+    this._energyLocked = false;
     this.msgCooldown = 0;
     this.objective = this.zone.objective;
     this.nextCheckpointName = this.zone.checkpoint.name;
@@ -200,17 +207,20 @@ export class GameSession {
       maneuver: this.input.maneuverHeld,
       boost: this.input.boostHeld,
       shield: this.input.shieldHeld,
-      ion: this.input.ionHeld,
+      ion: this.input.ionHeld && !this.repairActive,
       stabilize: this.input.stabilizeHeld,
+      repair: this.repairActive,
       anomaly: null,
     };
   }
 
   handleActions() {
+    if (this.repairActive) return;
     if (this.input.consume('nuke')) this.fireNuke();
     if (this.input.consume('cockpit')) this.toggleCockpit();
     if (this.input.consume('target')) this.cycleTarget();
     if (this.input.consume('approach')) this.toggleApproach();
+    if (this.input.consume('repair')) this.startRepair();
   }
 
   say(speaker, text, duration = 6, priority = 0) {
@@ -399,6 +409,73 @@ export class GameSession {
     this.reachCheckpoint();
   }
 
+  /* ---------------- riparazione scafo ---------------- */
+  repairCost() {
+    return { crystals: 6, materials: 10 };
+  }
+
+  startRepair() {
+    if (!this.active || this.dead || this.checkpointActive) return;
+    if (this.repairActive) {
+      this.hud.toast('RIPARAZIONE GIÀ IN CORSO', 'warn', 1.8);
+      return;
+    }
+    if (this.ship.hull >= 99.5) {
+      this.hud.toast('SCAFO INTEGRO · NESSUNA RIPARAZIONE NECESSARIA', '', 2.4);
+      return;
+    }
+    const maxEnergy = this.state.energyMax();
+    if (this.ship.energy < maxEnergy - 0.5) {
+      this.hud.toast(`ENERGIA AL ${Math.round((this.ship.energy / maxEnergy) * 100)}% · SERVE IL 100% PER RIPARARE`, 'warn', 3);
+      this.audio.sfx('error');
+      return;
+    }
+    const cost = this.repairCost();
+    const afford = this.state.canAfford(cost);
+    if (!afford.ok) {
+      const missing = Object.entries(afford.missing)
+        .map(([key, value]) => `${value} ${RESOURCE_NAMES[key] || key}`)
+        .join(' · ');
+      this.hud.toast(`RISORSE INSUFFICIENTI · ${missing}`, 'warn', 3.4);
+      this.audio.sfx('error');
+      return;
+    }
+    this.state.spend(cost);
+    this.repairActive = true;
+    this.repairTime = this.repairDuration;
+    this.ship.repairing = true;
+    this.ship.clearApproach();
+    this.approachActive = false;
+    this.ship.scanning = false;
+    this.scanProgress = 0;
+    this.hud.bossBanner('RIPARAZIONE IN CORSO', 2.8);
+    this.hud.toast('NAVE VULNERABILE · COMANDI DI VOLO BLOCCATI PER 6,5 S', 'warn', 3.6);
+    this.say('ORION', 'Riparazione avviata, comandante. Tengo io la rotta: lei resti concentrato sullo scafo. Siamo vulnerabili fino al completamento.', 6, 2);
+    this.audio.sfx('ui');
+  }
+
+  updateRepair(dt) {
+    if (!this.repairActive) return;
+    this.repairTime = Math.max(0, this.repairTime - dt);
+    if (this.repairTime > 0) return;
+    this.repairActive = false;
+    this.ship.repairing = false;
+    this.ship.hull = 100;
+    this.hud.bossBanner('RIPARAZIONE COMPLETATA', 2.8);
+    this.hud.toast('SCAFO RIPRISTINATO · INTEGRITÀ 100%', 'good', 3.4);
+    this.say('ORION', 'Riparazione completata. Lo scafo è di nuovo integro: può riprendere i comandi.', 5, 1);
+    this.audio.sfx('checkpoint');
+  }
+
+  interruptRepair() {
+    if (!this.repairActive) return;
+    this.repairActive = false;
+    this.repairTime = 0;
+    this.ship.repairing = false;
+    this.hud.toast('RIPARAZIONE INTERROTTA · RISORSE CONSUMATE', 'danger', 3.4);
+    this.say('ORION', 'Impatto durante la riparazione: operazione interrotta, comandante. Le risorse sono state consumate.', 5, 2);
+  }
+
   fireNuke() {
     const res = this.weapons.fireNuke();
     if (res.ok) {
@@ -440,6 +517,7 @@ export class GameSession {
     this.state.data.stats.distance += (this.ship.speed * dt) / 100;
 
     this.handleActions();
+    this.updateRepair(dt);
     const ctrl = this.readControls();
     const anomaly = this.hazards.sampleAnomaly(this.ship.pos);
     ctrl.anomaly = anomaly;
@@ -450,6 +528,17 @@ export class GameSession {
       halfH: 88,
     });
     this.handleApproachDocking();
+
+    if (this._energyLocked !== this.ship.energyLocked) {
+      if (this.ship.energyLocked) {
+        this.hud.toast('ENERGIA ESAURITA · ATTENDI IL 100% PRIMA DI RIUSARLA', 'danger', 3.2);
+        this.audio.sfx('error');
+      } else {
+        this.hud.toast('ENERGIA AL 100% · SISTEMI RIATTIVATI', 'good', 3);
+        this.audio.sfx('checkpoint');
+      }
+      this._energyLocked = this.ship.energyLocked;
+    }
 
     this.world.update(dt, this.ship, {
       onPickup: (type, pos) => this.onPickup(type, pos),
@@ -550,6 +639,7 @@ export class GameSession {
         this.effects.impact(mid, a.type === 'drone' ? 0xff5a4a : tier === 'heavy' ? 0xff6a55 : 0xffc08a);
         this.effects.sparks(mid, tier === 'heavy' ? 0xff8a6a : 0xffd0a0, tier === 'heavy' ? 18 : 9, 26);
         this.audio.sfx('hit');
+        if (result) this.interruptRepair();
         this.hud.damageFlash(tier);
         this.state.data.stats.collisions += 1;
         this.nearestDistance = Math.max(0, surface);
@@ -587,6 +677,7 @@ export class GameSession {
     const impact = typeof hit === 'number' ? { amount: hit, tier: 'medium' } : hit;
     const result = this.ship.damage(impact, impact.source || 'hazard');
     if (!result) return;
+    this.interruptRepair();
     this.hud.damageFlash(result.tier || 'medium');
     this.state.data.stats.collisions += 1;
     this.hud.toast(`DANNO ${result.tier === 'heavy' ? 'GRAVE' : 'DA IMPATTO'} · -${Math.round(result.hullDamage || 0)} INTEGRITÀ`, 'warn', 2.2);
@@ -596,6 +687,8 @@ export class GameSession {
   die() {
     if (this.dead) return;
     this.dead = true;
+    this.repairActive = false;
+    this.ship.repairing = false;
     this.deathTimer = 1.9;
     this.deathHandled = false;
     this.state.data.stats.deaths += 1;
@@ -638,6 +731,12 @@ export class GameSession {
   }
 
   handleScan(dt) {
+    if (this.repairActive) {
+      this.ship.scanning = false;
+      this.scanHint = 'RIPARAZIONE IN CORSO';
+      this.scanProgress = 0;
+      return;
+    }
     const nearest = this.world.scanTarget;
     let target = this.selectedTarget && this.selectedTarget.sci ? this.selectedTarget : nearest;
     if (target && (!target.alive || target.scanned)) target = null;
@@ -800,7 +899,8 @@ export class GameSession {
   }
 
   updateObjective() {
-    if (this.hazards.salvage) this.objective = 'Raggiungi il beacon di recupero prima che si spenga';
+    if (this.repairActive) this.objective = 'Riparazione scafo in corso — nave vulnerabile, comandi bloccati';
+    else if (this.hazards.salvage) this.objective = 'Raggiungi il beacon di recupero prima che si spenga';
     else if (this.ship.approachTarget) this.objective = 'Avvicinamento assistito — raggiungi la distanza di scansione';
     else if (this.anomalyIntensity > 0.12) this.objective = 'Campo gravitazionale instabile — Q per stabilizzare';
     else if (this.world.station && this.world.station.position.distanceTo(this.ship.pos) < 620) this.objective = `${this.zone.checkpoint.name} — R per l'attracco assistito`;

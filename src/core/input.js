@@ -4,7 +4,7 @@
 import { DEFAULT_BINDINGS, cloneBindings, actionForCode } from './bindings.js';
 
 const PRESS_ACTIONS = new Set([
-  'pause', 'map', 'cockpit', 'nuke', 'shield', 'help', 'target', 'approach',
+  'pause', 'map', 'cockpit', 'nuke', 'shield', 'help', 'target', 'approach', 'repair',
 ]);
 
 export class Input {
