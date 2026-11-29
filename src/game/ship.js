@@ -485,6 +485,8 @@ export class Ship {
     if (!this.energyLocked && this.energy <= 0.5) {
       this.energy = 0;
       this.energyLocked = true;
+      // A secco lo scudo si spegne subito, anche se il pilota tiene premuto X.
+      this.shieldActive = false;
     } else if (this.energyLocked && this.energy >= st.energyMax() - 0.5) {
       this.energy = st.energyMax();
       this.energyLocked = false;
@@ -523,7 +525,7 @@ export class Ship {
       parts.hullMat.emissive.setHex(this.hitFlash > 0 ? 0x881111 : 0x000000);
       parts.hullMat.emissiveIntensity = this.hitFlash > 0 ? 1.4 : 0;
     }
-    const shieldVis = this.shieldActive || this.invuln > 2.2;
+    const shieldVis = !this.energyLocked && (this.shieldActive || this.invuln > 2.2);
     const shieldMesh = this.shieldMesh();
     if (shieldMesh) {
       shieldMesh.visible = shieldVis;
@@ -585,6 +587,7 @@ export class Ship {
     const st = this.state;
     this.shield = st.shieldMax();
     this.energy = st.energyMax();
+    this.energyLocked = false;
     this.boostCharge = 100;
     // Le testate si ricaricano soltanto alle stazioni.
     this.nukes = st.nukeMax();

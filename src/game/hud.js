@@ -24,6 +24,7 @@ export class HUD {
       'scan-title', 'scan-hint', 'scan-phase', 'scan-pct',
       'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint',
       'repair-panel', 'rp-fill', 'rp-pct', 'rp-state', 'energy-lock',
+      'scan-analysis', 'sa-kind', 'sa-title', 'sa-pct', 'sa-findings', 'sa-meaning', 'sa-state',
     ];
     ids.forEach((id) => { this.el[id] = document.getElementById(id); });
     this.radarCtx = this.el.radar?.getContext('2d') || null;
@@ -85,6 +86,7 @@ export class HUD {
     this.el.touch?.classList.add('hidden');
     this.el.comms?.classList.add('hidden');
     this.el['scan-prompt']?.classList.add('hidden');
+    this.el['scan-analysis']?.classList.add('hidden');
     this.el.warnings.textContent = '';
     this.el['hud-hint'].textContent = '';
   }
@@ -103,7 +105,9 @@ export class HUD {
     this.el['hud-hint'].textContent = '';
     this.el.reticle?.classList.add('hidden');
     this.el['scan-prompt']?.classList.add('hidden');
+    this.el['scan-analysis']?.classList.add('hidden');
     this.el['boss-banner']?.classList.add('hidden');
+    this._scanAnalysisSig = null;
     this.setCockpit(false, null);
     this.el.vignette?.classList.remove('hit', 'boost', 'damage-light', 'damage-medium', 'damage-heavy');
     this.el.hud?.classList.remove('critical', 'damage-light', 'damage-medium', 'damage-heavy');
@@ -329,6 +333,46 @@ export class HUD {
     this.scanVisible = visible;
   }
 
+  updateScanAnalysis(session) {
+    const panel = this.el['scan-analysis'];
+    if (!panel) return;
+    const report = session.scanReport;
+    const target = session.scanTarget;
+    const live = !!target && !target.scanned && session.scanPrompt !== false;
+    const show = !!report || (live && (session.ship.scanning || session.scanProgress > 0.005));
+    panel.classList.toggle('hidden', !show);
+    if (!show) { this._scanAnalysisSig = null; return; }
+
+    const title = report ? report.title : session.scanTitle;
+    const kind = report ? report.kind : (session.scanKind || 'ANALISI SCIENTIFICA');
+    const findings = report ? report.findings : session.scanParts.slice(0, session.scanRevealed);
+    const meaning = report ? report.meaning : '';
+    const progress = report ? 100 : Math.round(session.scanProgress * 100);
+    const sig = `${title}|${kind}|${findings.length}|${report ? 1 : 0}|${meaning ? 1 : 0}`;
+    if (sig !== this._scanAnalysisSig) {
+      this._scanAnalysisSig = sig;
+      this.el['sa-kind'].textContent = kind;
+      this.el['sa-title'].textContent = title || 'CORPO SCIENTIFICO';
+      const list = this.el['sa-findings'];
+      list.innerHTML = '';
+      findings.forEach((text, i) => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        li.style.animationDelay = `${i * 0.05}s`;
+        list.appendChild(li);
+      });
+      const meaningEl = this.el['sa-meaning'];
+      meaningEl.textContent = meaning || '';
+      meaningEl.classList.toggle('hidden', !meaning);
+    }
+    this.el['sa-pct'].textContent = `${progress}%`;
+    this.el['sa-state'].textContent = report
+      ? 'ANALISI COMPLETA · ORBITA MANTENUTA'
+      : session.ship.scanning
+        ? 'RAGGIO VERDE ATTIVO · RESTA IN ORBITA'
+        : 'ORBITA STABILE · TIENI PREMUTO E';
+  }
+
   update(dt, session) {
     const e = this.el;
     const ship = session.ship;
@@ -364,7 +408,12 @@ export class HUD {
     e['bar-hull'].style.width = `${hullPct}%`;
     e['bar-energy'].style.width = `${energyPct}%`;
     e['bar-boost'].style.width = `${Math.max(0, ship.boostCharge)}%`;
-    if (this.cache.shield !== shieldPct) { e['val-shield'].textContent = shieldPct; this.cache.shield = shieldPct; }
+    // Con il reattore a secco lo scudo è davvero offline: la barra si spegne
+    // e resta tale finché l'energia non torna al 100%.
+    const shieldBar = e['bar-shield']?.parentElement;
+    shieldBar?.classList.toggle('offline', ship.energyLocked);
+    const shieldDisplay = ship.energyLocked ? 'OFF' : shieldPct;
+    if (this.cache.shield !== shieldDisplay) { e['val-shield'].textContent = shieldDisplay; this.cache.shield = shieldDisplay; }
     if (this.cache.hull !== hullPct) { e['val-hull'].textContent = hullPct; this.cache.hull = hullPct; }
     if (this.cache.energy !== energyPct) { e['val-energy'].textContent = energyPct; this.cache.energy = energyPct; }
     const nukes = Math.max(0, ship.nukes);
@@ -417,11 +466,13 @@ export class HUD {
       const w = window.innerWidth; const h = window.innerHeight;
       const x = (v.x * 0.5 + 0.5) * w;
       const y = (-v.y * 0.5 + 0.5) * h;
-      const label = target.type === 'drone' ? 'UNITÀ OSTILE' : target.big ? 'ASTEROIDE MAGGIORE' : 'BERSAGLIO';
+      const label = target.type === 'drone' ? 'UNITÀ OSTILE' : target.type === 'bolide' ? 'BOLIDE · SCHIVA' : target.big ? 'ASTEROIDE MAGGIORE' : 'BERSAGLIO';
       this.setTargetScreen(onScreen, x, y, label, target.big);
     } else {
       this.setTargetScreen(false);
     }
+
+    this.updateScanAnalysis(session);
 
     // prompt scansione
     if (session.scanTarget && !session.scanTarget.scanned && session.scanPrompt !== false) {
@@ -463,6 +514,9 @@ export class HUD {
       warn = ship.stabilizing ? 'STABILIZZATORE ATTIVO · ENERGIA IN CALO' : 'CAMPO GRAVITAZIONALE INSTABILE · Q PER STABILIZZARE';
     } else if (session.hazards.droneContact?.identified && session.hazards.droneContact.phase === 'pursuit' && session.hazards.droneContact.distance < 160) {
       warn = 'DRONE IN INSEGUIMENTO · MANOVRA EVASIVA';
+    } else if (session.bolideNear) {
+      const d = Math.round(session.bolideNear.mesh.position.distanceTo(ship.pos));
+      warn = `BOLIDE · ${d} U · TRAIETTORIA INSTABILE`;
     } else if (ship.hull < 30 && ship.alive) warn = 'INTEGRITÀ STRUTTURALE CRITICA';
     else if (session.stormActive) warn = 'TEMPESTA DI DETRITI';
     this.setWarning(warn);
@@ -575,6 +629,18 @@ export class HUD {
         return;
       }
       if (a.type === 'drone') plot(a.mesh.position.x, a.mesh.position.z, '#ff4d5e', 4, true);
+      else if (a.type === 'bolide') {
+        plot(a.mesh.position.x, a.mesh.position.z, '#ff8a3c', 3.4, true);
+        // Scia lunga: rende leggibile la direzione del bolide anche a radar.
+        const bx = cx + (a.mesh.position.x - ship.pos.x) * k;
+        const by = cy + (a.mesh.position.z - ship.pos.z) * k;
+        ctx.strokeStyle = 'rgba(255,110,50,0.8)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - a.vel.x * k * 0.4, by - a.vel.z * k * 0.4);
+        ctx.stroke();
+      }
       else if (a.sci) plot(a.mesh.position.x, a.mesh.position.z, '#55e6a5', 3.2, true);
       else if (a.big) plot(a.mesh.position.x, a.mesh.position.z, '#ff9a3c', 2.6, true);
       else plot(a.mesh.position.x, a.mesh.position.z, 'rgba(215,236,255,0.85)', 1.4, true);

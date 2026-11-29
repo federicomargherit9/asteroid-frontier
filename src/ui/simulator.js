@@ -732,7 +732,7 @@ export class FlightSimulator {
     } else if (stage.id === 'scan') {
       if (this.act('scan') && this.orbiting) {
         this.scanning = true;
-        this.scanProgress = Math.min(1, this.scanProgress + dt / 2.6);
+        this.scanProgress = Math.min(1, this.scanProgress + dt / 8);
         this.scanFx = Math.max(0, this.scanFx - dt);
         if (this.scanFx <= 0) {
           this.scanFx = 0.22;

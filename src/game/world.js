@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { ZONES, SCIENCE } from '../core/story.js';
 
 const ZONE_SCIENCE = [
-  ['olivine', 'ice'],
-  ['metallic', 'lyra'],
-  ['helios', 'gravity'],
-  ['prime', 'second'],
-  ['drone', 'beacon'],
-  ['beacon', 'prime'],
+  ['olivine', 'ice', 'magnetite', 'silicate', 'amino'],
+  ['metallic', 'lyra', 'magnetite', 'amino', 'silicate'],
+  ['helios', 'gravity', 'plasma', 'amino', 'ringdust'],
+  ['prime', 'gravity', 'plasma', 'microfossil', 'silicate'],
+  ['prime', 'second', 'ringdust', 'microfossil', 'magnetite'],
+  ['beacon', 'prime', 'plasma', 'microfossil', 'second'],
 ];
 const ZONE_WRECKS = [
   [{ log: 'log_ares', frac: 0.52, side: 1 }],
@@ -200,6 +200,12 @@ export class World {
       vertexColors: true, flatShading: true, roughness: 0.7, metalness: 0.25,
       emissive: 0x1a5a70, emissiveIntensity: 0.65, color: 0xffffff,
     });
+    // I bolidi sono rocce incandescenti: materiale dedicato, non condiviso
+    // con gli asteroidi normali, così restano riconoscibili a colpo d'occhio.
+    this.bolideMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, flatShading: true, roughness: 0.5, metalness: 0.35,
+      emissive: 0xff4a12, emissiveIntensity: 1.5, color: 0xffb48a,
+    });
 
     this.asteroidPool = [];
     for (let i = 0; i < 215; i += 1) {
@@ -213,7 +219,18 @@ export class World {
       halo.scale.set(2.6, 2.6, 1);
       halo.visible = false;
       mesh.add(halo);
-      this.asteroidPool.push({ mesh, halo, active: false });
+      // Scia additiva usata solo dai bolidi, per rendere leggibile la
+      // traiettoria ad alta velocità sul radar e nello spazio.
+      const trail = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: gl, color: 0xff7a3c, transparent: true, opacity: 0,
+        depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      // Scala locale: il mesh del corpo viene moltiplicato per il raggio.
+      trail.scale.set(3.2, 1.8, 1);
+      trail.position.z = 3.4;
+      trail.visible = false;
+      mesh.add(trail);
+      this.asteroidPool.push({ mesh, halo, trail, active: false });
     }
 
     this.pickupGeos = {
@@ -282,6 +299,7 @@ export class World {
     this.scanProgress = 0;
     this.checkpointFired = false;
     this.emitAccum = 0;
+    this.bolideTimer = 16 + Math.random() * 12;
 
     this.spawnCursor = -this.startDistance - 320;
     this.destroyedCount = 0;
@@ -292,15 +310,17 @@ export class World {
     this.poiGroup.add(this.station);
     this.pois.push({ type: 'checkpoint', name: ZONES[zoneIdx].checkpoint.name, z: -this.length, discovered: true });
 
-    // asteroidi scientifici
+    // asteroidi scientifici: cinque corpi per settore, ciascuno con una
+    // scoperta diversa da analizzare. Le posizioni alternano quota e lato
+    // per non sovrapporsi al corridoio di volo obbligatorio.
     const sciIds = ZONE_SCIENCE[zoneIdx] || ZONE_SCIENCE[0];
-    const fracs = [0.28, 0.58, 0.82];
+    const fracs = [0.16, 0.33, 0.5, 0.68, 0.86];
     fracs.forEach((frac, i) => {
       const sid = sciIds[i % sciIds.length];
       const z = -this.length * frac;
-      const x = this.centerX(z) + (i % 2 === 0 ? -58 : 66);
-      const y = (i % 2 === 0 ? 24 : -28);
-      const ast = this.spawnAsteroid({ x, y, z, radius: 17, sci: true, scanId: sid });
+      const x = this.centerX(z) + (i % 2 === 0 ? -58 : 66) + (i >= 3 ? (i % 2 === 0 ? -22 : 24) : 0);
+      const y = (i % 2 === 0 ? 24 : -28) + (i >= 3 ? 14 : 0);
+      const ast = this.spawnAsteroid({ x, y, z, radius: 16 + (i % 2) * 2.5, sci: true, scanId: sid });
       if (ast) {
         ast.health = 240;
         ast.maxHealth = 240;
@@ -347,13 +367,13 @@ export class World {
     const slot = this.freeAsteroid();
     if (!slot) return null;
     const {
-      x = 0, y = 0, z = 0, radius = 10, big = false, sci = false, vel = null, damage = null,
-      spin = null, health = null,
+      x = 0, y = 0, z = 0, radius = 10, big = false, sci = false, bolide = false,
+      vel = null, damage = null, spin = null, health = null,
     } = opts;
     const r = mulberry32(Math.round((z + 4000) * 13 + (x + 200) * 7 + (y + 200) * 3));
     const mesh = slot.mesh;
     mesh.geometry = big ? this.bigGeos[Math.floor(r() * this.bigGeos.length)] : this.smallGeos[Math.floor(r() * this.smallGeos.length)];
-    mesh.material = sci ? this.sciMat : (r() > 0.62 ? this.carbonMat : this.rockMat);
+    mesh.material = sci ? this.sciMat : bolide ? this.bolideMat : (r() > 0.62 ? this.carbonMat : this.rockMat);
     mesh.scale.setScalar(radius);
     mesh.position.set(x, y, z);
     mesh.rotation.set(r() * 6.28, r() * 6.28, r() * 6.28);
@@ -363,6 +383,10 @@ export class World {
     slot.halo.material.color.setHex(sci ? 0x7fe9ff : 0xffffff);
     slot.halo.material.opacity = 0.55;
     slot.halo.scale.set(2.4, 2.4, 1);
+    if (slot.trail) {
+      slot.trail.visible = bolide;
+      slot.trail.material.opacity = bolide ? 0.55 : 0;
+    }
 
     const ast = {
       mesh, radius, big, sci,
@@ -375,12 +399,44 @@ export class World {
       passed: false,
       minDist: Infinity,
       alive: true,
-      type: 'asteroid',
+      type: bolide ? 'bolide' : 'asteroid',
       scanned: false,
+      trail: slot.trail || null,
+      age: 0,
     };
     ast.basePos = new THREE.Vector3(x, y, z);
     this.obstacles.push(ast);
     return ast;
+  }
+
+  /**
+   * Bolide: asteroide incandescente che attraversa il corridoio a velocità
+   * molto alta, con una traiettoria laterale che cambia continuamente.
+   * Viaggia da solo oppure in gruppo (2-4 unità ravvicinate).
+   */
+  spawnBolide(ship, group = 1) {
+    const count = Math.max(1, Math.min(4, Math.round(group)));
+    let spawned = 0;
+    for (let i = 0; i < count; i += 1) {
+      const z = ship.pos.z - 1200 - Math.random() * 260 - i * 55;
+      const spread = count > 1 ? 46 : 0;
+      const x = this.centerX(z) + (count > 1
+        ? (i - (count - 1) / 2) * spread
+        : (Math.random() - 0.5) * 80);
+      const y = (Math.random() - 0.5) * 64 + (count > 1 ? (i % 2 ? 22 : -22) : 0);
+      const radius = 4 + Math.random() * 5.5;
+      const a = this.spawnAsteroid({
+        x, y, z, radius, bolide: true, damage: 20, health: 70,
+        spin: new THREE.Vector3(Math.random() * 2, Math.random() * 2, Math.random() * 2),
+      });
+      if (!a) continue;
+      a.vel.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 155 + Math.random() * 95);
+      a.wobble = Math.random() * Math.PI * 2;
+      a.wobbleFreq = 1.3 + Math.random() * 0.9;
+      a.wobbleAmp = 26 + Math.random() * 22;
+      spawned += 1;
+    }
+    return spawned;
   }
 
   spawnSlice(z) {
@@ -457,6 +513,10 @@ export class World {
       slot.active = false;
       slot.mesh.visible = false;
       slot.halo.visible = false;
+      if (slot.trail) {
+        slot.trail.visible = false;
+        slot.trail.material.opacity = 0;
+      }
     }
   }
 
@@ -470,6 +530,17 @@ export class World {
   /* ---------------- update ---------------- */
   update(dt, ship, opts = {}) {
     const view = this.viewDistance;
+    // I bolidi compaiono dopo il primo tratto, poi a intervalli irregolari:
+    // a volte soli, a volte in gruppo. La minaccia resta imprevisible.
+    if (ship.distance > 850) {
+      this.bolideTimer = Math.max(0, this.bolideTimer - dt);
+      if (this.bolideTimer <= 0 && this.obstacles.length < this.maxActive - 12) {
+        this.bolideTimer = 24 + Math.random() * 30;
+        const group = Math.random() < 0.38 ? 2 + Math.floor(Math.random() * 3) : 1;
+        const spawned = this.spawnBolide(ship, group);
+        if (spawned) opts.onBolideSpawn?.(spawned);
+      }
+    }
     let guard = 0;
     while (this.spawnCursor > ship.pos.z - view && guard < 60) {
       this.spawnSlice(this.spawnCursor);
@@ -481,6 +552,19 @@ export class World {
     for (let i = this.obstacles.length - 1; i >= 0; i -= 1) {
       const a = this.obstacles[i];
       if (!a.alive) { this.obstacles.splice(i, 1); continue; }
+      if (a.type === 'bolide') {
+        // Correzione laterale continua: la traiettoria non è prevedibile e
+        // costringe a una manovra evasiva, non a un semplice calcolo.
+        a.age += dt;
+        a.vel.x += Math.sin(a.age * a.wobbleFreq + a.wobble) * a.wobbleAmp * dt;
+        a.vel.y += Math.cos(a.age * a.wobbleFreq * 0.83 + a.wobble * 1.7) * a.wobbleAmp * 0.7 * dt;
+        a.vel.x = Math.max(-70, Math.min(70, a.vel.x));
+        if (a.trail) {
+          const speed = a.vel.length();
+          a.trail.material.opacity = 0.45 + Math.random() * 0.3;
+          a.trail.scale.set(2.4 + speed * 0.007, 1.3 + speed * 0.004, 1);
+        }
+      }
       a.mesh.position.addScaledVector(a.vel, dt);
       a.mesh.rotation.x += a.spin.x * dt;
       a.mesh.rotation.y += a.spin.y * dt;
@@ -488,6 +572,10 @@ export class World {
 
       const d = a.mesh.position.distanceTo(ship.pos);
       if (a.type !== 'drone') a.minDist = Math.min(a.minDist, d);
+      if (a.type === 'bolide' && !a.passed && d < 38 && !a.hit && !a.whizzed) {
+        a.whizzed = true;
+        opts.onBolidePass?.(a);
+      }
 
       if (!a.passed && a.mesh.position.z > ship.pos.z + 12) {
         a.passed = true;
@@ -497,7 +585,7 @@ export class World {
         }
       }
 
-      if (a.type !== 'drone' && a.mesh.position.z > ship.pos.z + 140) {
+      if (a.type !== 'drone' && a.mesh.position.z > ship.pos.z + (a.type === 'bolide' ? 260 : 140)) {
         this.recycleAsteroid(a);
         this.obstacles.splice(i, 1);
         continue;

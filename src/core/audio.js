@@ -3,6 +3,14 @@
    musica ambient, motori, allarmi, comunicazioni
    ========================================================= */
 
+const MUSIC_MODES = {
+  off: { gain: 0, cut: 620, rumble: 0.1 },
+  menu: { gain: 0.66, cut: 1500, rumble: 0.014 },
+  danger: { gain: 0.55, cut: 980, rumble: 0.1 },
+  ending: { gain: 0.4, cut: 420, rumble: 0.1 },
+  ambient: { gain: 0.42, cut: 620, rumble: 0.1 },
+};
+
 export class AudioEngine {
   constructor(settings) {
     this.ctx = null;
@@ -23,6 +31,17 @@ export class AudioEngine {
     this.engineGain = null;
     this.lastAlarm = 0;
     this.musicMode = 'menu';
+
+    // Partitura del menu / pausa: epica e scientifica, con accordi larghi,
+    // un motivo di ottoni sintetici e nessun brusio di motore.
+    this.menuTimer = 0;
+    this.menuChord = 0;
+    this.menuChords = [
+      [73.42, 146.83, 220.0, 293.66],   // Re minore
+      [58.27, 116.54, 174.61, 233.08],  // Si bemolle
+      [87.31, 174.61, 261.63, 349.23],  // Fa
+      [65.41, 130.81, 196.0, 261.63],   // Do
+    ];
   }
 
   init() {
@@ -71,13 +90,22 @@ export class AudioEngine {
     return buf;
   }
 
+  musicModeConfig() {
+    return MUSIC_MODES[this.musicMode] || MUSIC_MODES.ambient;
+  }
+
+  refreshMusicGain(constant = 0.6) {
+    if (!this.started) return;
+    const target = Math.max(0.0001, (this.volumes.music ?? 0.5) * this.musicModeConfig().gain * 0.5);
+    this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, constant);
+  }
+
   applyVolumes(v) {
     this.volumes = { ...this.volumes, ...v };
     if (!this.started) return;
     this.sfxGain.gain.setTargetAtTime((this.volumes.sfx ?? 0.8) * 0.7, this.ctx.currentTime, 0.1);
     this.commsGain.gain.setTargetAtTime((this.volumes.comms ?? 0.7) * 0.55, this.ctx.currentTime, 0.1);
-    const target = (this.volumes.music ?? 0.5) * (this.musicMode === 'off' ? 0 : 1) * 0.5;
-    this.musicGain.gain.setTargetAtTime(Math.max(0.0001, target), this.ctx.currentTime, 0.2);
+    this.refreshMusicGain(0.2);
   }
 
   buildPad() {
@@ -120,12 +148,22 @@ export class AudioEngine {
   }
 
   setMusicMode(mode) {
+    const enteringMenu = mode === 'menu' && this.musicMode !== 'menu';
     this.musicMode = mode;
     if (!this.started) return;
-    const target = (this.volumes.music ?? 0.5) * (mode === 'off' ? 0 : 1) * (mode === 'danger' ? 0.55 : 0.42);
-    this.musicGain.gain.setTargetAtTime(Math.max(0.0001, target), this.ctx.currentTime, 0.6);
-    if (this.padFilter) {
-      this.padFilter.frequency.setTargetAtTime(mode === 'danger' ? 980 : mode === 'ending' ? 420 : 620, this.ctx.currentTime, 1.2);
+    this.refreshMusicGain(0.6);
+    const config = this.musicModeConfig();
+    if (this.padFilter) this.padFilter.frequency.setTargetAtTime(config.cut, this.ctx.currentTime, 1.2);
+    if (this.rumble) {
+      // Fuori dal volo il sub-basso resta appena percettibile: il brusio
+      // continuo non deve sovrastare la musica del menu.
+      this.rumble.gain.setTargetAtTime(config.rumble, this.ctx.currentTime, 1.4);
+    }
+    // La partitura riparte solo quando si entra nel menu, non a ogni
+    // riapertura di una schermata in pausa.
+    if (enteringMenu) {
+      this.menuTimer = 0;
+      this.menuChord = 0;
     }
   }
 
@@ -184,6 +222,11 @@ export class AudioEngine {
   update(dt, opts = {}) {
     if (!this.started) return;
     const { danger = 0, active = false } = opts;
+    if (this.musicMode === 'menu') {
+      this.updateMenuScore(dt);
+      return;
+    }
+    if (this.musicMode === 'off') return;
     this.musicTimer -= dt;
     this.intensity += ((danger || 0) - this.intensity) * Math.min(1, dt * 0.4);
     if (this.musicTimer <= 0) {
@@ -206,6 +249,37 @@ export class AudioEngine {
         this.sfx('alarm');
       }
     }
+  }
+
+  /** Partitura epico-scientifica delle schermate senza volo. */
+  updateMenuScore(dt) {
+    this.menuTimer -= dt;
+    if (this.menuTimer > 0) return;
+    this.menuTimer = 7.4;
+    const t = this.ctx.currentTime;
+    const chord = this.menuChords[this.menuChord];
+    this.menuChord = (this.menuChord + 1) % this.menuChords.length;
+
+    this.padVoices.forEach((v, i) => {
+      const f = chord[i % chord.length] * (i >= 2 ? 2 : 1);
+      v.osc.frequency.setTargetAtTime(f, t, 2.2);
+    });
+    if (this.padFilter) {
+      this.padFilter.frequency.setTargetAtTime(1400 + (this.menuChord % 3) * 260, t, 2.4);
+    }
+    if (this.rumble) this.rumble.gain.setTargetAtTime(0.014, t, 2);
+
+    // Fondamentale lunga, come un coro di ottoni lontano.
+    this.tone(chord[0] * 0.5, 3.4, 'sine', 0.09, t, this.musicGain, chord[0] * 0.48);
+    this.tone(chord[0], 2.6, 'triangle', 0.05, t + 0.02, this.musicGain);
+
+    // Motivo scientifico: salita e discesa sopra l'accordo, con eco all'ottava.
+    const motif = [chord[2] * 2, chord[3] * 2, chord[2] * 3, chord[3] * 2, chord[1] * 4, chord[2] * 2];
+    motif.forEach((f, i) => {
+      const when = t + 0.45 + i * 0.92;
+      this.tone(f, 1.8, 'triangle', 0.03, when, this.musicGain);
+      this.tone(f * 2, 0.9, 'sine', 0.012, when + 0.2, this.musicGain);
+    });
   }
 
   playArp(chord, intensity) {

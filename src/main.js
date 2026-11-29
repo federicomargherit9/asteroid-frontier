@@ -383,7 +383,9 @@ function launchMission(raw = gameState.nickname) {
   mode = 'cinematic';
   audio.init();
   audio.applyVolumes(gameState.data.settings);
-  audio.setMusicMode('ambient');
+  // Il filmato introduttivo non è volo: usa la partitura epica, senza motori.
+  audio.setMusicMode('menu');
+  audio.setEngine(0, false, false);
   cinematics.startIntro(raw, () => startZone(0));
 }
 
@@ -509,6 +511,7 @@ function showGameOver(summary) {
     <div><span>TEMPO</span><b>${formatTime(summary.time)}</b></div>
     <div><span>INTEGRITÀ</span><b>${summary.integrity}%</b></div>`;
   showScreen('screen-gameover');
+  audio.setMusicMode('menu');
   audio.sfx('error');
 }
 
@@ -649,6 +652,7 @@ function showArchiveEntry(id, kind) {
     <div class="ad-kind">${entry.kind}</div>
     <h3>${entry.title}</h3>
     <p>${entry.text}</p>
+    ${entry.meaning ? `<p class="ad-meaning">SIGNIFICATO — ${entry.meaning}</p>` : ''}
     <div class="mc-note">ARCHIVIATO · A.D. 2167 · MISSIONE A.F.-01</div>`;
   audio.sfx('click');
 }
@@ -1059,7 +1063,7 @@ function initAudioOnce() {
   if (!audio.started) {
     audio.init();
     audio.applyVolumes(gameState.data.settings);
-    audio.setMusicMode(mode === 'playing' || mode === 'cinematic' ? 'ambient' : 'menu');
+    audio.setMusicMode(mode === 'playing' ? 'ambient' : 'menu');
   }
 }
 
@@ -1074,7 +1078,6 @@ function loop(now) {
       engine.updateMenu(dt);
       engine.updateEnvironment(dt);
       engine.render();
-      audio.update(dt, { danger: 0, active: false });
       break;
     case 'playing':
       session.update(dt);
@@ -1106,6 +1109,10 @@ function loop(now) {
     default:
       break;
   }
+
+  // Fuori dal volo la musica continua a scorrere: menu, pausa, mappa,
+  // archivio e filmati usano la stessa partitura epico-scientifica.
+  if (mode !== 'playing') audio.update(dt, { danger: 0, active: false });
 
   input.endFrame();
   requestAnimationFrame(loop);

@@ -89,6 +89,7 @@ export class Hazards {
 
   removeDrone() {
     if (this.drone) {
+      this.drone.alive = false;
       const idx = this.world.obstacles.indexOf(this.drone);
       if (idx >= 0) this.world.obstacles.splice(idx, 1);
     }

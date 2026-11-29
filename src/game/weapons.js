@@ -69,15 +69,20 @@ export class Weapons {
     let bestScore = Infinity;
     for (const a of this.world.obstacles) {
       if (!a.alive) continue;
+      const isDrone = a.type === 'drone';
+      // Un drone è la minaccia immediata: portata leggermente maggiore e
+      // cono di aggancio più ampio, così è davvero abbattibile.
+      const targetRange = isDrone ? range * 1.2 : range;
       const to = a.mesh.position.clone().sub(origin);
       const dist = to.length();
-      if (dist > range) continue;
+      if (dist > targetRange) continue;
       const dot = to.clone().normalize().dot(this.ship.forward);
-      const minDot = 0.86 - (this.state.level('targeting') - 1) * 0.012;
+      const minDot = isDrone ? 0.72 : 0.86 - (this.state.level('targeting') - 1) * 0.012;
       if (dot < minDot) continue;
-      // preferisci i corpi grandi
-      const sizeBonus = a.big ? 0.55 : a.radius > 16 ? 0.8 : 1;
-      const score = (dist / range) * sizeBonus * (1.25 - dot);
+      // I droni hanno la precedenza su rocce e corpi scientifici; tra i
+      // corpi rocciosi restano favoriti quelli grandi.
+      const sizeBonus = isDrone ? 0.18 : a.big ? 0.55 : a.radius > 16 ? 0.8 : 1;
+      const score = (dist / targetRange) * sizeBonus * (1.25 - dot);
       if (score < bestScore) { bestScore = score; best = a; }
     }
     return best;
@@ -85,34 +90,52 @@ export class Weapons {
 
   update(dt, ctrl) {
     this.nukeCooldown = Math.max(0, this.nukeCooldown - dt);
+    // Se il reattore è a secco il cannone è fisicamente offline: nessun
+    // raggio residuo, nemmeno per un frame.
+    if (this.ionActive && (this.ship.energyLocked || !this.ship.alive)) {
+      this.ionActive = false;
+      this.beamGroup.visible = false;
+      this.audio?.stopBeam();
+    }
     this.lockTarget = this.findTarget();
     if (this.lockTarget) this.lockDistance = this.lockTarget.mesh.position.distanceTo(this.ship.pos);
 
     /* ----- cannone ionizzante ----- */
-    const wantIon = ctrl.ion && !this.ship.energyLocked && !this.ship.repairing && this.lockTarget && this.ship.energy > 1 && this.ship.alive;
+    const wantIon = ctrl.ion && !this.ship.energyLocked && !this.ship.repairing && this.lockTarget && this.ship.energy > 0.5 && this.ship.alive;
     if (wantIon) {
-      if (!this.ionActive) {
-        this.ionActive = true;
-        this.audio?.startBeam();
-      }
       const target = this.lockTarget;
       const drain = this.state.ionDrain();
-      this.ship.energy = Math.max(0, this.ship.energy - drain * dt);
-      target.health -= this.state.ionDamage() * dt;
-      this.impactTimer -= dt;
-      if (this.impactTimer <= 0) {
-        this.impactTimer = 0.07;
-        this.effects.impact(target.mesh.position.clone(), 0x9fe9ff);
-      }
-      this.audio?.updateBeam();
-      this.drawBeam(target.mesh.position);
-      if (target.health <= 0) {
-        this.world.destroyAsteroid(target);
-        this.audio?.sfx('explosion');
-        this.destroyed += 1;
-        ctrl.onDestroy?.(target);
-        this.lockTarget = null;
+      if (this.ship.energy <= drain * dt) {
+        // L'ultimo impulso disponibile non basta: il cannone si spegne e
+        // resta offline fino al 100% di energia.
+        this.ship.energy = 0;
+        this.ship.energyLocked = true;
+        this.ship.shieldActive = false;
+        this.ionActive = false;
         this.beamGroup.visible = false;
+        this.audio?.stopBeam();
+      } else {
+        if (!this.ionActive) {
+          this.ionActive = true;
+          this.audio?.startBeam();
+        }
+        this.ship.energy -= drain * dt;
+        target.health -= this.state.ionDamage() * dt;
+        this.impactTimer -= dt;
+        if (this.impactTimer <= 0) {
+          this.impactTimer = 0.07;
+          this.effects.impact(target.mesh.position.clone(), 0x9fe9ff);
+        }
+        this.audio?.updateBeam();
+        this.drawBeam(target.mesh.position);
+        if (target.health <= 0) {
+          this.world.destroyAsteroid(target);
+          this.audio?.sfx('explosion');
+          this.destroyed += 1;
+          ctrl.onDestroy?.(target);
+          this.lockTarget = null;
+          this.beamGroup.visible = false;
+        }
       }
     } else if (this.ionActive) {
       this.ionActive = false;

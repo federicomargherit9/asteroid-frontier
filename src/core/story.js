@@ -270,16 +270,86 @@ export const TUTORIAL = [
 
 /* ---------------- science entries ---------------- */
 export const SCIENCE = [
-  { id: 'olivine', kind: 'MINERALOGIA', title: 'Cristalli di olivina', text: 'Struttura cristallina ferromagnesiosa, comune nei corpi primitivi della fascia. La purezza rilevata è superiore a qualsiasi campione terrestre: suggerisce un ambiente formativo incontaminato dal Sole primordiale.' },
-  { id: 'metallic', kind: 'GEOCHIMICA', title: 'Nucleo ferro-nichel', text: 'Frammento di un planetesimo differenziato. La presenza di iridio e platino indica che la fascia contiene i resti di un mondo che non ha mai completato la sua formazione.' },
-  { id: 'ice', kind: 'ASTROBIOLOGIA', title: 'Ghiaccio d\'acqua e composti organici', text: 'Il ghiaccio conserva molecole organiche complesse. Non è vita, ma è la chimica che la precede. La fascia degli asteroidi non è un deserto: è un archivio.' },
-  { id: 'gravity', kind: 'FISICA', title: 'Anomalia gravitazionale locale', text: 'La curvatura misurata non corrisponde alla massa visibile. Potrebbe trattarsi di un corpo denso sepolto, oppure di una tecnologia che modifica lo spazio-tempo. Orion non ha una spiegazione.' },
-  { id: 'prime', kind: 'XENOSEGNALISTICA', title: 'Sequenza dei numeri primi', text: 'Il segnale trasmette i primi 41 numeri primi con intervalli regolari, seguito da una pausa di 47 secondi. Una sequenza artificiale, progettata per essere riconosciuta da qualsiasi civiltà capace di ascoltare.' },
-  { id: 'helios', kind: 'STORIA DELLE MISSIONI', title: 'Relitto Helios-9', text: 'La nave è scomparsa nel 2141 con sei membri di equipaggio. I log recuperati mostrano che l\'equipaggio aveva localizzato il segnale prima della commissione. Non tutti volevano tornare.' },
-  { id: 'lyra', kind: 'STORIA DELLE MISSIONI', title: 'Sonda Lyra · 2098', text: 'La sonda più antica mai lanciata verso la fascia. Il suo trasmettitore si è spento nel 2104. Alcune sue registrazioni contengono una frase che non era stata programmata: "siamo arrivati secondi".' },
-  { id: 'beacon', kind: 'STRUTTURA', title: 'Il Faro', text: 'Una struttura regolare di oltre 40 chilometri, incastonata in un asteroide cavo. Le superfici assorbono la luce e la restituiscono in modo non euclideo. È più antica del Sistema Solare, e da sempre punta verso la Terra.' },
-  { id: 'drone', kind: 'TECNOLOGIA', title: 'Drone sentinella', text: 'Unità automatizzata di origine ignota. Non ha insegne, non risponde a IFF. Le sue manovre sembrano protettive, non aggressive: difende la struttura da chi non è atteso.' },
-  { id: 'second', kind: 'CLASSIFICATO', title: 'Il secondo segnale', text: 'La commissione ha nascosto un dato: dal 2141 un secondo segnale, più debole, proviene da oltre Giove. Il Faro non è la fine della missione. È un punto di partenza.' },
+  {
+    id: 'olivine', kind: 'MINERALOGIA', title: 'Cristalli di olivina',
+    text: 'Struttura cristallina ferromagnesiosa, comune nei corpi primitivi della fascia. La purezza rilevata è superiore a qualsiasi campione terrestre: suggerisce un ambiente formativo incontaminato dal Sole primordiale. Le inclusioni di cromo indicano una cristallizzazione rapida, avvenuta nei primi milioni di anni del Sistema Solare.',
+    meaning: 'L\'olivina è il minerale che compone il mantello di mondi come la Terra: trovarla intatta qui significa che la fascia conserva la materia prima dei pianeti, mai fusa e mai differenziata.',
+  },
+  {
+    id: 'metallic', kind: 'GEOCHIMICA', title: 'Nucleo ferro-nichel',
+    text: 'Frammento di un planetesimo differenziato. La presenza di iridio e platino indica che la fascia contiene i resti di un mondo che non ha mai completato la sua formazione. Il rapporto fra gli isotopi del tungsteno data il nucleo a 4,56 miliardi di anni fa.',
+    meaning: 'Questo corpo è un pianeta mancato: la sua storia si è fermata prima di diventare mondo. Studiarlo è come leggere un capitolo alternativo del Sistema Solare.',
+  },
+  {
+    id: 'ice', kind: 'ASTROBIOLOGIA', title: 'Ghiaccio d\'acqua e composti organici',
+    text: 'Il ghiaccio conserva molecole organiche complesse, protette dalla radiazione all\'interno di un guscio di polvere. Non è vita, ma è la chimica che la precede. Le catene carboniose mostrano una chiralità leggermente sbilanciata, come nei processi biologici.',
+    meaning: 'La fascia degli asteroidi non è un deserto: è un archivio. L\'acqua e i mattoni della vita viaggiano con i corpi minori, e possono seminare mondi che ancora non esistono.',
+  },
+  {
+    id: 'gravity', kind: 'FISICA', title: 'Anomalia gravitazionale locale',
+    text: 'La curvatura misurata non corrisponde alla massa visibile. Potrebbe trattarsi di un corpo denso sepolto, oppure di una tecnologia che modifica lo spazio-tempo. Orion non ha una spiegazione. I sensori registrano una periodicità di 47 secondi, identica a quella del segnale.',
+    meaning: 'Se la gravità può essere scritta, allora lo spazio non è uno sfondo vuoto ma un supporto: il segnale potrebbe viaggiare come una perturbazione, non come un\'onda radio.',
+  },
+  {
+    id: 'prime', kind: 'XENOSEGNALISTICA', title: 'Sequenza dei numeri primi',
+    text: 'Il segnale trasmette i primi 41 numeri primi con intervalli regolari, seguito da una pausa di 47 secondi. Una sequenza artificiale, progettata per essere riconosciuta da qualsiasi civiltà capace di ascoltare. La sequenza si ripete senza errori da almeno sessant\'anni.',
+    meaning: 'I numeri primi sono un codice che nessun fenomeno naturale produce: chi trasmette sa che esiste qualcuno in grado di riconoscerlo. È una prova di intelligenza, non un messaggio.',
+  },
+  {
+    id: 'helios', kind: 'STORIA DELLE MISSIONI', title: 'Relitto Helios-9',
+    text: 'La nave è scomparsa nel 2141 con sei membri di equipaggio. I log recuperati mostrano che l\'equipaggio aveva localizzato il segnale prima della commissione. Non tutti volevano tornare. L\'ultima registrazione è stata cancellata manualmente, non dalla radiazione.',
+    meaning: 'La missione non è la prima: qualcuno è arrivato prima, ha capito prima e ha scelto di non raccontarlo. La storia ufficiale della fascia è incompleta per progetto.',
+  },
+  {
+    id: 'lyra', kind: 'STORIA DELLE MISSIONI', title: 'Sonda Lyra · 2098',
+    text: 'La sonda più antica mai lanciata verso la fascia. Il suo trasmettitore si è spento nel 2104. Alcune sue registrazioni contengono una frase che non era stata programmata: "siamo arrivati secondi". Il codice sorgente della sonda non contiene quella stringa.',
+    meaning: 'La Lyra non ha solo ascoltato il segnale: qualcosa ha scritto dentro la sua memoria. La fascia non è un luogo passivo, e l\'idea di "primi" e "secondi" implica una classifica.',
+  },
+  {
+    id: 'beacon', kind: 'STRUTTURA', title: 'Il Faro',
+    text: 'Una struttura regolare di oltre 40 chilometri, incastonata in un asteroide cavo. Le superfici assorbono la luce e la restituiscono in modo non euclideo. È più antica del Sistema Solare, e da sempre punta verso la Terra. Le sue emissioni non diminuiscono con la distanza.',
+    meaning: 'Il Faro non è un\'arma né una stazione: è un segnale di presenza. Che sia più antico del Sole significa che qualcuno osservava questo sistema prima che esistesse.',
+  },
+  {
+    id: 'drone', kind: 'TECNOLOGIA', title: 'Drone sentinella',
+    text: 'Unità automatizzata di origine ignota. Non ha insegne, non risponde a IFF. Le sue manovre sembrano protettive, non aggressive: difende la struttura da chi non è atteso. Il suo nucleo contiene una mappa parziale della fascia, più accurata della nostra.',
+    meaning: 'I droni non sono ostili per natura: sono guardiani di un perimetro. La loro presenza dimostra che il Faro ha un proprietario, o almeno un custode.',
+  },
+  {
+    id: 'second', kind: 'CLASSIFICATO', title: 'Il secondo segnale',
+    text: 'La commissione ha nascosto un dato: dal 2141 un secondo segnale, più debole, proviene da oltre Giove. Il Faro non è la fine della missione. È un punto di partenza. La firma del secondo segnale è più recente di quella del Faro di circa due secoli.',
+    meaning: 'Qualcuno ha risposto al Faro mentre noi ascoltavamo: la fascia non è un museo, è una conversazione in corso. E noi siamo arrivati nel mezzo.',
+  },
+  {
+    id: 'magnetite', kind: 'PALEO-MAGNETISMO', title: 'Granuli magnetici orientati',
+    text: 'I granuli di magnetite conservano la direzione del campo magnetico solare primordiale. Le misure indicano che il corpo si è formato a 2,8 unità astronomiche dal Sole e poi è migrato verso la fascia. L\'orientamento dei granuli è coerente con un campo scomparso da miliardi di anni.',
+    meaning: 'La migrazione dei planetesimi spiega perché la fascia contiene materiali nati in regioni diverse: non è un deposito omogeneo, ma un mosaico di mondi mancati.',
+  },
+  {
+    id: 'silicate', kind: 'PETROLOGIA', title: 'Silicati idrati',
+    text: 'La roccia contiene fillosilicati con tracce di acqua legata nella struttura cristallina. Il rapporto isotopico dell\'ossigeno è compatibile con l\'acqua cometaria. Le fratture mostrano una circolazione idrotermale antica, ormai spenta.',
+    meaning: 'L\'acqua non è arrivata sulla Terra solo con le comete: corpi come questo l\'hanno trasportata per miliardi di anni attraverso la fascia. Ogni oceano terrestre ha una parte di questa storia.',
+  },
+  {
+    id: 'amino', kind: 'CHIMICA PREBIOTICA', title: 'Precursori aminoacidici',
+    text: 'Sono presenti catene carboniose con gruppi amminici e carbossilici, protette dalla radiazione all\'interno del ghiaccio. Non sono cellule: sono i mattoni che precedono la vita. Alcune catene si organizzano spontaneamente in vescicole quando vengono immerse in acqua.',
+    meaning: 'La chimica della vita può iniziare nello spazio, prima ancora che esista un pianeta: la fascia conserva un laboratorio naturale acceso da 4,5 miliardi di anni.',
+  },
+  {
+    id: 'plasma', kind: 'FISICA DEL PLASMA', title: 'Filamenti di plasma coerente',
+    text: 'Il plasma attorno al corpo forma filamenti stabili, allineati al campo magnetico locale. La coerenza è troppo alta per essere casuale. Le oscillazioni riproducono la stessa frequenza del segnale, come se il plasma fosse un\'antenna naturale.',
+    meaning: 'Un plasma ordinato può trasportare informazione: è il principio fisico su cui potrebbe viaggiare il segnale che stiamo seguendo. Lo spazio stesso, qui, è un mezzo di comunicazione.',
+  },
+  {
+    id: 'ringdust', kind: 'PLANETOLOGIA', title: 'Polvere di anello',
+    text: 'Particelle millimetriche di ghiaccio e silicati orbitano in un piano sottile, come un anello planetario in miniatura. Le lacune nella distribuzione indicano un corpo invisibile che le scava. Il bordo esterno dell\'anello è netto al centimetro.',
+    meaning: 'Un anello è una struttura dinamica: le sue lacune raccontano la presenza di corpi che non vediamo. La fascia è piena di gravità invisibile che ordina la materia.',
+  },
+  {
+    id: 'microfossil', kind: 'ESOBIOLOGIA', title: 'Microstrutture concentriche',
+    text: 'Strutture cave e concentriche, simili a membrane mineralizzate, compaiono nelle fratture del campione. Non c\'è prova di vita, ma la geometria non è spiegata da processi geologici noti. Le pareti contengono fosfati in concentrazione biologica.',
+    meaning: 'La domanda non è più se la vita possa esistere altrove, ma quante volte possa essere iniziata: questo campione resta ambiguo, e proprio per questo va conservato.',
+  },
 ];
 
 /* ---------------- recoverable logs ---------------- */

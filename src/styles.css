@@ -335,6 +335,7 @@ html, body {
 .archive-detail .ad-kind { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.2em; color: var(--cyan); }
 .archive-detail p { font-size: 11.5px; line-height: 1.7; color: #a9c6dd; }
 .ad-empty { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.1em; }
+.ad-meaning { margin-top: 9px; padding-top: 9px; border-top: 1px solid rgba(85, 230, 165, 0.22); color: #ffe6b8; font-size: 11px; line-height: 1.6; }
 .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .stat-cell { border: 1px solid rgba(95, 231, 255, 0.12); padding: 10px; background: rgba(6, 18, 30, 0.5); }
 .stat-cell span { display: block; font-family: var(--mono); font-size: 8px; letter-spacing: 0.16em; color: var(--muted); }
@@ -463,6 +464,20 @@ html, body {
 .scan-meter .scan-bar { flex: 1; margin: 0; }
 #scan-pct { font-family: var(--mono); font-size: 9px; color: var(--green); min-width: 30px; text-align: right; }
 #scan-phase { font-style: normal; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.12em; color: var(--cyan); white-space: nowrap; }
+
+/* pannello di analisi progressiva: una scoperta alla volta */
+#scan-analysis { position: fixed; left: 18px; top: 46%; z-index: 12; width: 246px; max-height: 44vh; overflow: hidden; padding: 10px 12px; background: rgba(4, 20, 16, 0.9); border: 1px solid rgba(85, 230, 165, 0.5); pointer-events: none; animation: fadeUp 0.3s ease; }
+.sa-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.14em; color: var(--green); }
+.sa-head b { color: #eafff6; font-size: 9px; }
+.sa-title { margin-top: 3px; font-size: 10px; line-height: 1.3; color: #e9fff5; }
+#sa-findings { list-style: none; margin: 7px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+#sa-findings li { position: relative; padding-left: 10px; font-size: 7.6px; line-height: 1.45; color: #c9f5e3; animation: fadeUp 0.35s ease both; }
+#sa-findings li::before { content: '▸'; position: absolute; left: 0; top: 0; color: var(--green); }
+.sa-meaning { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(85, 230, 165, 0.25); font-size: 7.8px; line-height: 1.5; color: #ffe6b8; }
+.sa-meaning::before { content: 'SIGNIFICATO · '; color: var(--orange); font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.12em; }
+.sa-state { margin-top: 6px; font-family: var(--mono); font-size: 6px; letter-spacing: 0.1em; color: var(--muted); }
+.bar.offline { opacity: 0.35; }
+.bar.offline i { background: linear-gradient(90deg, #555, #8a8a8a) !important; box-shadow: none !important; }
 
 /* comms */
 .comms { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); display: flex; gap: 10px; width: min(560px, 86vw); padding: 10px 14px; background: linear-gradient(180deg, rgba(4, 16, 28, 0.92), rgba(3, 10, 20, 0.85)); border-left: 2px solid var(--cyan); z-index: 12; animation: fadeUp 0.3s ease; }
@@ -792,7 +807,7 @@ body.touch-device .sc-touch { display: block; }
 .tutorial-keys { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; opacity: 0.8; }
 .tutorial-keys .mkb-row kbd { min-width: 18px; height: 15px; font-size: 6px; padding: 0 3px; }
 
-.energy-lock { display: inline-block; margin-left: 4px; padding: 1px 4px; border: 1px solid rgba(255, 154, 60, 0.6); color: var(--orange); font-family: var(--mono); font-size: 5.5px; letter-spacing: 0.1em; animation: blink 1.2s infinite; }
+.energy-lock { grid-column: 1 / -1; justify-self: start; display: inline-block; margin-left: 0; padding: 1px 4px; border: 1px solid rgba(255, 154, 60, 0.6); color: var(--orange); font-family: var(--mono); font-size: 5.5px; letter-spacing: 0.1em; white-space: nowrap; animation: blink 1.2s infinite; }
 #repair-panel { position: fixed; left: 18px; top: 22%; z-index: 12; width: 240px; padding: 9px 11px; background: rgba(24, 12, 6, 0.9); border: 1px solid rgba(255, 154, 60, 0.6); pointer-events: none; }
 .rp-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.14em; color: var(--orange); }
 .rp-head b { color: var(--text); }
@@ -854,6 +869,9 @@ body.touch-device .hud-speed { bottom: 234px; }
   .sensor-panel, .anomaly-panel { top: auto; bottom: 38%; right: 6px; width: 150px; }
   #target-panel { top: auto; bottom: 47%; right: 6px; width: 150px; }
   #repair-panel { top: auto; bottom: 34%; left: 6px; width: 170px; }
+  #scan-analysis { top: auto; bottom: 52%; left: 6px; width: 168px; max-height: 34vh; padding: 7px 8px; }
+  #sa-findings li { font-size: 6.4px; }
+  .sa-meaning { font-size: 6.6px; }
   .radar-hint { font-size: 5px; }
 }
 
