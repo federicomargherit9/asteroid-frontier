@@ -13,8 +13,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Asteroid Frontier" />
     <title>ASTEROID FRONTIER — 2167</title>
-    <script type="module" crossorigin src="./assets/index-lBJjLX__.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DVgJn1Ss.css">
+    <script type="module" crossorigin src="./assets/index-U0KnOwCs.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BgQMdCb4.css">
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -138,11 +138,15 @@
         </div>
         <div class="manual-section">
           <div class="manual-section-title">MODALITÀ ESPLORAZIONE SCIENTIFICA</div>
-          <p class="panel-text">I corpi scientifici hanno <b>priorità di puntamento</b>: appena entrano nella portata dei sensori vengono selezionati automaticamente, e <b>T</b> li cicla prima di ogni altro contatto. Premi <b>R</b> per l'avvicinamento assistito: la nave riduce la spinta, corregge la rotta e inserisce un'<b>orbita stabile</b> attorno al corpo, con un raggio di sicurezza e rotazione continua (A/D inverte il senso). In orbita tieni premuto <b>E</b>: dalla prua parte un <b>raggio verde</b> di scansione e la barra mostra l'avanzamento fino al 100%, quando il corpo viene analizzato e i dati archiviati. Anche gli asteroidi maggiori possono essere orbitati con R. Alla stazione di fine settore, <b>R</b> avvia l'attracco assistito.</p>
+          <p class="panel-text">Ogni settore contiene <b>cinque corpi scientifici</b>: rocce marcate, ognuna con una scoperta diversa da analizzare. I <b>droni ostili</b> hanno la precedenza nel puntamento e vengono agganciati dal cannone ionico (<b>F</b>) o dalla carica nucleare (<b>G</b>). In assenza di minacce, i corpi scientifici hanno <b>priorità di puntamento</b>: appena entrano nella portata dei sensori vengono selezionati automaticamente, e <b>T</b> li cicla prima delle rocce. Premi <b>R</b> per l'avvicinamento assistito: la nave riduce la spinta, corregge la rotta e inserisce un'<b>orbita stabile</b> attorno al corpo, con un raggio di sicurezza e rotazione continua (A/D inverte il senso). In orbita tieni premuto <b>E</b> per l'intera <b>analisi, circa 8 secondi</b>: il raggio verde resta puntato sul corpo e il pannello di analisi mostra una scoperta alla volta. Ogni dato viene spiegato; al 100% il significato della scoperta resta a schermo e la nave <b>continua l'orbita</b> finché non premi R per uscirne. Anche gli asteroidi maggiori possono essere orbitati con R. Alla stazione di fine settore, <b>R</b> avvia l'attracco assistito.</p>
+        </div>
+        <div class="manual-section">
+          <div class="manual-section-title">BOLIDI — MINACCIA AD ALTA VELOCITÀ</div>
+          <p class="panel-text">Oltre agli asteroidi normali, la fascia attraversa <b>bolidi</b>: rocce incandescenti piccole e rapidissime, riconoscibili dalla scia arancione sul radar. Viaggiano <b>da soli oppure in gruppo</b>, e correggono la traiettoria di continuo: non conviene calcolarne la rotta, meglio una <b>manovra evasiva</b> con A/D, W/S o l'impulso (SPAZIO). Un bolide è più veloce di un asteroide e colpisce più duro: quando l'avviso appare, lascia subito la linea di collisione. Si possono anche abbattere con F o G, ma il tempo di aggancio è breve.</p>
         </div>
         <div class="manual-section">
           <div class="manual-section-title">RIPARAZIONE, ENERGIA E MUNIZIONI</div>
-          <p class="panel-text">Lo scafo si ripara <b>solo con H</b>: servono <b>energia al 100%</b> e <b>6 cristalli + 10 materiali</b>. L'operazione dura <b>6,5 secondi</b> (fino a 4,5 con i nano-riparatori potenziati): durante la riparazione il comandante è impegnato e la nave non può essere pilotata né usare lo scudo, quindi resta vulnerabile. Un impatto interrompe la riparazione e le risorse restano consumate. <b>Non esistono cure automatiche</b>: checkpoint, stazioni e nano-riparatori non recuperano l'integrità, che resta danneggiata tra un settore e l'altro finché non si esegue la riparazione manuale. Le testate nucleari si ricaricano solo attraccando alle stazioni di checkpoint. Se l'energia arriva a zero, i sistemi restano offline finché non si ricarica completamente al 100%.</p>
+          <p class="panel-text">Lo scafo si ripara <b>solo con H</b>: servono <b>energia al 100%</b> e <b>6 cristalli + 10 materiali</b>. L'operazione dura <b>6,5 secondi</b> (fino a 4,5 con i nano-riparatori potenziati): durante la riparazione il comandante è impegnato e la nave non può essere pilotata né usare lo scudo, quindi resta vulnerabile. Un impatto interrompe la riparazione e le risorse restano consumate. <b>Non esistono cure automatiche</b>: checkpoint, stazioni e nano-riparatori non recuperano l'integrità, che resta danneggiata tra un settore e l'altro finché non si esegue la riparazione manuale. Le testate nucleari si ricaricano solo attraccando alle stazioni di checkpoint. Se l'energia arriva a <b>zero</b>, lo scudo si spegne immediatamente e il <b>cannone ionizzante</b> va offline: entrambi restano inattivi finché il reattore non torna al <b>100%</b>. La barra dello scudo mostra <b>OFF</b> e l'avviso <b>SCUDO + IONICO OFFLINE</b> resta a schermo durante la ricarica.</p>
         </div>
         <div class="manual-section sim-section">
           <div class="manual-section-title">SIMULATORE DI VOLO — ADDESTRAMENTO</div>
@@ -440,7 +444,7 @@
         <div class="hud-block hud-systems">
           <div class="sys"><span>SCUDO</span><div class="bar shield"><i id="bar-shield"></i></div><b id="val-shield">100</b></div>
           <div class="sys"><span>INTEGRITÀ</span><div class="bar hull"><i id="bar-hull"></i></div><b id="val-hull">100</b></div>
-          <div class="sys"><span>ENERGIA</span><div class="bar energy"><i id="bar-energy"></i></div><b id="val-energy">100</b><span id="energy-lock" class="energy-lock hidden">RICARICA</span></div>
+          <div class="sys"><span>ENERGIA</span><div class="bar energy"><i id="bar-energy"></i></div><b id="val-energy">100</b><span id="energy-lock" class="energy-lock hidden">SCUDO + IONICO OFFLINE</span></div>
           <div class="sys sys-ammo"><span>NUCLEARE</span><b id="val-nuke">3</b><span class="sep">/</span><span>IMPULSO</span><div class="bar boost"><i id="bar-boost"></i></div></div>
         </div>
         <div class="hud-block hud-speed">
@@ -475,6 +479,16 @@
             <em id="scan-phase">ORBITA</em>
           </div>
         </div>
+      </div>
+      <div id="scan-analysis" class="hidden">
+        <div class="sa-head">
+          <span id="sa-kind">ANALISI SCIENTIFICA</span>
+          <b id="sa-pct">0%</b>
+        </div>
+        <div class="sa-title" id="sa-title">—</div>
+        <ul id="sa-findings"></ul>
+        <div class="sa-meaning hidden" id="sa-meaning"></div>
+        <div class="sa-state" id="sa-state">ORBITA STABILE · TIENI PREMUTO E</div>
       </div>
       <div id="comms" class="comms hidden">
         <div class="comms-wave"><i></i><i></i><i></i><i></i><i></i></div>
