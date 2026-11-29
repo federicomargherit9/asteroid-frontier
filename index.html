@@ -13,8 +13,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Asteroid Frontier" />
     <title>ASTEROID FRONTIER — 2167</title>
-    <script type="module" crossorigin src="./assets/index-Cq67P4VU.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BTTGfi8P.css">
+    <script type="module" crossorigin src="./assets/index-lBJjLX__.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DVgJn1Ss.css">
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -138,7 +138,7 @@
         </div>
         <div class="manual-section">
           <div class="manual-section-title">MODALITÀ ESPLORAZIONE SCIENTIFICA</div>
-          <p class="panel-text">Clicca (o tocca) un contatto sul radar per selezionarlo: il pannello <b>CONTATTO SELEZIONATO</b> mostra nome e distanza. In alternativa <b>T</b> cicla i contatti utili. Premi <b>R</b> per l'avvicinamento assistito: la nave riduce la spinta, corregge la rotta e, arrivata a distanza di sicurezza, inizia a orbitare attorno al corpo. Tieni premuto <b>E</b> per la scansione. Alla stazione di fine settore, <b>R</b> avvia l'attracco assistito.</p>
+          <p class="panel-text">I corpi scientifici hanno <b>priorità di puntamento</b>: appena entrano nella portata dei sensori vengono selezionati automaticamente, e <b>T</b> li cicla prima di ogni altro contatto. Premi <b>R</b> per l'avvicinamento assistito: la nave riduce la spinta, corregge la rotta e inserisce un'<b>orbita stabile</b> attorno al corpo, con un raggio di sicurezza e rotazione continua (A/D inverte il senso). In orbita tieni premuto <b>E</b>: dalla prua parte un <b>raggio verde</b> di scansione e la barra mostra l'avanzamento fino al 100%, quando il corpo viene analizzato e i dati archiviati. Anche gli asteroidi maggiori possono essere orbitati con R. Alla stazione di fine settore, <b>R</b> avvia l'attracco assistito.</p>
         </div>
         <div class="manual-section">
           <div class="manual-section-title">RIPARAZIONE, ENERGIA E MUNIZIONI</div>
@@ -147,29 +147,40 @@
         <div class="manual-section sim-section">
           <div class="manual-section-title">SIMULATORE DI VOLO — ADDESTRAMENTO</div>
           <p class="panel-text sim-intro">
-            Provi tutte le scorciatoie senza rischiare lo scafo. Avvia l'addestramento e la nave resta in volo mentre
-            preme ogni comando: la lista si illumina man mano che li usa. I comandi di sistema chiudono il manuale,
-            quindi ESC mette in pausa l'addestramento e il pulsante CHIUDI torna al volo.
+            Un <b>percorso in sei tappe</b> che riproduce le meccaniche reali delle missioni: volo e assetto, raccolta risorse,
+            contatto scientifico con priorità di puntamento, orbita stabile con raggio verde e barra di scansione,
+            riparazione manuale con energia al 100% e costo in risorse, attracco alla stazione. Nessun rischio per lo scafo.
+            ESC mette in pausa l'addestramento e il pulsante CHIUDI torna al volo.
           </p>
           <div class="sim-grid">
             <div class="sim-column">
               <div class="sim-stage">
                 <canvas id="sim-canvas"></canvas>
                 <div class="sim-overlay" id="sim-gate">
-                  <b id="sim-gate-title">SIMULATORE IN ATTESA</b>
-                  <span id="sim-gate-text">Nessun rischio per lo scafo: avvia l'addestramento, tieni la nave in volo e prova ogni comando.</span>
-                  <button class="btn primary" id="sim-gate-btn" data-action="sim-start">AVVIA ADDESTRAMENTO</button>
+                  <b id="sim-gate-title">PERCORSO IN ATTESA</b>
+                  <span id="sim-gate-text">Sei tappe senza rischio per lo scafo: volo, raccolta, contatto scientifico, orbita e scansione, riparazione, attracco. Le meccaniche sono le stesse delle missioni.</span>
+                  <button class="btn primary" id="sim-gate-btn" data-action="sim-start">AVVIA IL PERCORSO</button>
                 </div>
               </div>
               <div class="sim-readout">
                 <div><span>MODALITÀ</span><b id="sim-mode">CROCIERA</b></div>
                 <div><span>VELOCITÀ</span><b id="sim-speed">42 U/S</b></div>
                 <div><span>ASSETTO</span><b id="sim-attitude">STABILE</b></div>
+                <div><span>SCAFO</span><b id="sim-hull">100%</b></div>
+                <div><span>ENERGIA</span><b id="sim-energy">100%</b></div>
+                <div><span>SCANSIONE</span><b id="sim-scan">—</b></div>
+                <div class="wide"><span>OBIETTIVO TAPPA</span><b id="sim-objective">—</b></div>
                 <div class="wide"><span>ULTIMO COMANDO</span><b id="sim-last">—</b></div>
               </div>
             </div>
             <div class="sim-side">
-              <div class="sim-progress-row"><span>COMANDI PROVATI</span><b id="sim-progress">0 / 18</b></div>
+              <div class="sim-course">
+                <div class="sim-course-head"><span>PERCORSO DI ADDESTRAMENTO</span><b id="sim-stage-count">TAPPA 1 / 6</b></div>
+                <div class="sim-stage-title" id="sim-stage-title">VOLO E ASSETTO</div>
+                <div class="sim-stage-objective" id="sim-stage-objective">—</div>
+                <div class="sim-stage-dots" id="sim-stage-dots"></div>
+              </div>
+              <div class="sim-progress-row"><span>COMANDI PROVATI</span><b id="sim-progress">0 / 19</b></div>
               <div class="bar sim-bar"><i id="sim-progress-fill"></i></div>
               <div class="sim-checklist" id="sim-checklist"></div>
               <div class="sim-complete" id="sim-complete">TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO</div>
@@ -455,7 +466,15 @@
       </div>
       <div id="scan-prompt" class="hidden">
         <div class="scan-ring"><i></i></div>
-        <div class="scan-text"><b>OGGETTO SCIENTIFICO</b><span>RALLENTA E TIENI PREMUTO <em>E</em></span><div class="scan-bar"><i id="scan-fill"></i></div></div>
+        <div class="scan-text">
+          <b id="scan-title">OGGETTO SCIENTIFICO</b>
+          <span id="scan-hint">RALLENTA E TIENI PREMUTO <em>E</em></span>
+          <div class="scan-meter">
+            <div class="scan-bar"><i id="scan-fill"></i></div>
+            <b id="scan-pct">0%</b>
+            <em id="scan-phase">ORBITA</em>
+          </div>
+        </div>
       </div>
       <div id="comms" class="comms hidden">
         <div class="comms-wave"><i></i><i></i><i></i><i></i><i></i></div>
