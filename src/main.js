@@ -38,6 +38,7 @@ const simulator = new FlightSimulator(document.getElementById('sim-canvas'), {
   getBindings: () => bindings(),
   getProgress: () => gameState.trainingTried(),
   onProgress: (list) => gameState.saveTrainingTried(list),
+  getRepairDuration: () => gameState.repairDuration(),
 });
 
 /* ---------------- stato UI ---------------- */

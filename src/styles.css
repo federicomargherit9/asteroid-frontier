@@ -458,6 +458,11 @@ html, body {
 .scan-text em { font-style: normal; color: var(--orange); }
 .scan-bar { height: 3px; margin-top: 5px; background: rgba(95,231,255,0.14); overflow: hidden; }
 .scan-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan-dim), var(--green)); box-shadow: 0 0 8px rgba(85,230,165,0.7); transition: width 0.1s linear; }
+#scan-prompt { min-width: 330px; border-color: rgba(85, 230, 165, 0.45); }
+.scan-meter { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.scan-meter .scan-bar { flex: 1; margin: 0; }
+#scan-pct { font-family: var(--mono); font-size: 9px; color: var(--green); min-width: 30px; text-align: right; }
+#scan-phase { font-style: normal; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.12em; color: var(--cyan); white-space: nowrap; }
 
 /* comms */
 .comms { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); display: flex; gap: 10px; width: min(560px, 86vw); padding: 10px 14px; background: linear-gradient(180deg, rgba(4, 16, 28, 0.92), rgba(3, 10, 20, 0.85)); border-left: 2px solid var(--cyan); z-index: 12; animation: fadeUp 0.3s ease; }
@@ -728,6 +733,16 @@ body.touch-device .sys { grid-template-columns: 44px 1fr 24px; gap: 5px; font-si
 .sim-readout span { display: block; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.16em; color: var(--cyan-dim); }
 .sim-readout b { display: block; margin-top: 2px; font-family: var(--mono); font-size: 9.5px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sim-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sim-course { border: 1px solid rgba(95, 231, 255, 0.18); background: rgba(6, 18, 30, 0.65); padding: 8px 10px; }
+.sim-course-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.14em; color: var(--cyan-dim); }
+.sim-course-head b { color: var(--green); }
+.sim-stage-title { margin-top: 4px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; color: var(--cyan); }
+.sim-stage-objective { margin-top: 2px; font-size: 8.5px; line-height: 1.45; color: var(--muted); }
+.sim-stage-dots { display: flex; gap: 5px; margin-top: 7px; }
+.sim-stage-dots i { flex: 1; height: 3px; background: rgba(95, 231, 255, 0.14); }
+.sim-stage-dots i.active { background: var(--cyan); box-shadow: 0 0 8px rgba(95, 231, 255, 0.6); }
+.sim-stage-dots i.done { background: var(--green); box-shadow: 0 0 8px rgba(85, 230, 165, 0.5); }
+#sim-objective { white-space: normal; font-size: 8.5px; line-height: 1.35; }
 .sim-progress-row { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 8px; letter-spacing: 0.16em; color: var(--cyan-dim); }
 .sim-progress-row b { color: var(--cyan); }
 .bar.sim-bar { height: 4px; margin: 0; background: rgba(95, 231, 255, 0.12); }
@@ -827,6 +842,7 @@ body.touch-device .hud-speed { bottom: 234px; }
   .mode-cards { grid-template-columns: 1fr; }
   .sim-grid { grid-template-columns: 1fr; }
   .sim-checklist { max-height: 230px; }
+  #scan-prompt { min-width: 0; width: min(330px, 82vw); }
 }
 @media (max-width: 700px) {
   .manual-keyboard { transform: scale(0.82); transform-origin: top center; }

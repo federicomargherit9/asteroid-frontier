@@ -1,24 +1,64 @@
 /* =========================================================
-   SIMULATORE DI VOLO — addestramento ai comandi nel manuale
+   SIMULATORE DI VOLO — percorso di addestramento
+   Le tappe riproducono le meccaniche reali delle missioni:
+   puntamento scientifico, orbita stabile, raggio di scansione,
+   riparazione manuale e attracco assistito.
    ========================================================= */
 import { BINDING_ACTIONS, actionForCode, keyLabel } from '../core/bindings.js';
+import { SCIENCE } from '../core/story.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
-const TARGETS = [
-  { name: 'DRONE A-12', nx: 0.7, ny: 0.28 },
-  { name: 'RELITTO K-7', nx: 0.26, ny: 0.36 },
-  { name: 'ANOMALIA V-3', nx: 0.5, ny: 0.2 },
+const SCIENCE_BODY = SCIENCE.find((s) => s.id === 'olivine') || SCIENCE[0];
+
+const STAGES = [
+  {
+    id: 'flight',
+    title: 'VOLO E ASSETTO',
+    objective: 'Prova manovra laterale e quota, emergenza, manovra, impulso, scudo e stabilizzatore.',
+    hint: 'A/D · W/S · SHIFT · Z · SPAZIO · X · Q',
+  },
+  {
+    id: 'collect',
+    title: 'RACCOLTA RISORSE',
+    objective: 'Raccogli 3 risorse pilotando tra i cristalli con i propulsori laterali.',
+    hint: 'A/D e W/S per centrare i detriti utili',
+  },
+  {
+    id: 'contact',
+    title: 'CONTATTO SCIENTIFICO',
+    objective: 'Il corpo scientifico ha priorità di puntamento: premi R per avvicinarti e entrare in orbita.',
+    hint: 'T seleziona · R avvicinamento e orbita',
+  },
+  {
+    id: 'scan',
+    title: 'ORBITA E SCANSIONE',
+    objective: 'Mantieni l\'orbita e tieni premuto E: raggio verde e barra fino al 100%.',
+    hint: 'E · raggio di scansione scientifica',
+  },
+  {
+    id: 'repair',
+    title: 'RIPARAZIONE MANUALE',
+    objective: 'Energia al 100%, poi H: 6,5 secondi vulnerabile, 6 cristalli + 10 materiali.',
+    hint: 'H · nessuna cura automatica',
+  },
+  {
+    id: 'dock',
+    title: 'ATTRAZZO ALLA STAZIONE',
+    objective: 'Premi R e completa l\'attracco assistito alla stazione di fine percorso.',
+    hint: 'R · attracco assistito',
+  },
 ];
 
 export class FlightSimulator {
-  constructor(canvas, { getBindings, getProgress, onProgress } = {}) {
+  constructor(canvas, { getBindings, getProgress, onProgress, getRepairDuration } = {}) {
     this.canvas = canvas;
     this.ctx = canvas ? canvas.getContext('2d') : null;
     this.getBindings = getBindings || (() => ({}));
     this.getProgress = getProgress || (() => []);
     this.onProgress = onProgress || (() => {});
+    this.getRepairDuration = getRepairDuration || (() => 6.5);
     this.bindings = this.getBindings();
 
     this.dom = {
@@ -34,6 +74,14 @@ export class FlightSimulator {
       progress: document.getElementById('sim-progress'),
       fill: document.getElementById('sim-progress-fill'),
       complete: document.getElementById('sim-complete'),
+      hull: document.getElementById('sim-hull'),
+      energy: document.getElementById('sim-energy'),
+      scan: document.getElementById('sim-scan'),
+      objective: document.getElementById('sim-objective'),
+      stageCount: document.getElementById('sim-stage-count'),
+      stageTitle: document.getElementById('sim-stage-title'),
+      stageObjective: document.getElementById('sim-stage-objective'),
+      stageDots: document.getElementById('sim-stage-dots'),
     };
 
     this.visible = false;
@@ -57,6 +105,7 @@ export class FlightSimulator {
     this.resetState();
     this.buildChecklist();
     this.syncProgress();
+    this.syncStage();
     this.renderGate();
   }
 
@@ -92,7 +141,13 @@ export class FlightSimulator {
     const done = this.tried.size;
     if (this.dom.progress) this.dom.progress.textContent = `${done} / ${total}`;
     if (this.dom.fill) this.dom.fill.style.width = `${(done / total) * 100}%`;
-    this.dom.complete?.classList.toggle('on', done === total);
+    const complete = done === total || this.courseComplete;
+    this.dom.complete?.classList.toggle('on', complete);
+    if (complete && this.dom.complete) {
+      this.dom.complete.textContent = done === total
+        ? 'TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO'
+        : 'PERCORSO COMPLETATO · CONTINUA A PROVARE I COMANDI';
+    }
   }
 
   syncChips() {
@@ -103,6 +158,27 @@ export class FlightSimulator {
     });
   }
 
+  syncStage() {
+    const stage = STAGES[Math.min(this.stageIndex, STAGES.length - 1)];
+    if (!stage) return;
+    if (this.dom.stageCount) {
+      this.dom.stageCount.textContent = this.courseComplete
+        ? 'PERCORSO COMPLETATO'
+        : `TAPPA ${this.stageIndex + 1} / ${STAGES.length}`;
+    }
+    if (this.dom.stageTitle) this.dom.stageTitle.textContent = this.courseComplete ? 'TUTTE LE TAPPE COMPLETATE' : stage.title;
+    if (this.dom.stageObjective) this.dom.stageObjective.textContent = this.courseComplete
+      ? 'Hai provato volo, raccolta, orbita, scansione, riparazione e attracco.'
+      : stage.objective;
+    if (this.dom.objective) this.dom.objective.textContent = this.courseComplete ? 'PERCORSO COMPLETATO' : stage.objective;
+    if (this.dom.stageDots) {
+      this.dom.stageDots.innerHTML = STAGES.map((s, i) => {
+        const cls = this.courseComplete || i < this.stageIndex ? 'done' : i === this.stageIndex ? 'active' : '';
+        return `<i class="${cls}" title="${s.title}"></i>`;
+      }).join('');
+    }
+  }
+
   renderGate() {
     const gate = this.dom.gate;
     if (!gate) return;
@@ -110,17 +186,17 @@ export class FlightSimulator {
     if (this.running && this.paused) {
       if (this.dom.gateTitle) this.dom.gateTitle.textContent = 'ADDESTRAMENTO IN PAUSA';
       if (this.dom.gateText) this.dom.gateText.textContent = `Premi ${this.codesFor('pause').map(keyLabel).join(' o ')} per riprendere. Il tasto CHIUDI in alto esce dal manuale.`;
-      if (this.dom.gateBtn) this.dom.gateBtn.textContent = 'RIPRENDI IL VOLO';
+      if (this.dom.gateBtn) this.dom.gateBtn.textContent = 'RIPRENDI IL PERCORSO';
     } else if (!this.running) {
-      if (this.dom.gateTitle) this.dom.gateTitle.textContent = 'SIMULATORE IN ATTESA';
-      if (this.dom.gateText) this.dom.gateText.textContent = 'Nessun rischio per lo scafo: avvia l\'addestramento, tieni la nave in volo e prova ogni comando.';
-      if (this.dom.gateBtn) this.dom.gateBtn.textContent = 'AVVIA ADDESTRAMENTO';
+      if (this.dom.gateTitle) this.dom.gateTitle.textContent = 'PERCORSO IN ATTESA';
+      if (this.dom.gateText) this.dom.gateText.textContent = 'Sei tappe senza rischio per lo scafo: volo, raccolta, contatto scientifico, orbita e scansione, riparazione, attracco. Le meccaniche sono le stesse delle missioni.';
+      if (this.dom.gateBtn) this.dom.gateBtn.textContent = 'AVVIA IL PERCORSO';
     }
   }
 
   say(text) {
     this.message = text;
-    this.messageTime = 2.6;
+    this.messageTime = 2.8;
     if (this.dom.last) this.dom.last.textContent = text;
   }
 
@@ -139,6 +215,7 @@ export class FlightSimulator {
     window.addEventListener('blur', this._onBlur);
     this.resize();
     this.renderGate();
+    this.syncStage();
     this.last = performance.now();
     if (!this.raf) this.raf = window.requestAnimationFrame(this._tick);
   }
@@ -149,6 +226,7 @@ export class FlightSimulator {
     this.paused = false;
     this.keys.clear();
     this.chip = { id: '', t: 0 };
+    this.scanning = false;
     window.removeEventListener('keydown', this._onKeyDown, true);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onBlur);
@@ -170,14 +248,14 @@ export class FlightSimulator {
   }
 
   start() {
-    if (!this.visible) {
-      // l'apertura del manuale chiama open(): qui si garantisce il loop
-      this.open();
-    }
+    if (!this.visible) this.open();
+    if (!this.courseStarted || this.courseComplete) this.resetState();
+    this.courseStarted = true;
     this.running = true;
     this.paused = false;
     this.last = performance.now();
     this.renderGate();
+    this.syncStage();
     if (!this.raf) this.raf = window.requestAnimationFrame(this._tick);
   }
 
@@ -193,10 +271,16 @@ export class FlightSimulator {
   reset() {
     this.tried.clear();
     this.dom.checklist?.querySelectorAll('.sim-chip').forEach((c) => c.classList.remove('tried', 'active'));
-    this.resetState();
-    this.syncProgress();
     this.onProgress([]);
-    this.say('SIMULATORE AZZERATO');
+    const wasRunning = this.running;
+    this.resetState();
+    this.running = wasRunning;
+    this.paused = false;
+    this.courseStarted = wasRunning;
+    this.syncProgress();
+    this.syncStage();
+    this.renderGate();
+    this.say('PERCORSO AZZERATO · TAPPA 1');
   }
 
   /* ---------------- STATO ---------------- */
@@ -209,12 +293,19 @@ export class FlightSimulator {
     this.wobble = 0.5;
     this.shield = 0;
     this.boost = 0;
-    this.scan = 0;
+    this.hull = 100;
+    this.energy = 100;
+    this.crystals = 20;
+    this.materials = 20;
+    this.data = 0;
+    this.samples = 0;
+    this.scanning = false;
+    this.scanProgress = 0;
     this.scanDone = 0;
     this.repairTime = 0;
+    this.repairDuration = this.getRepairDuration();
+    this.repairActive = false;
     this.assist = 0;
-    this.targetIdx = 0;
-    this.targetDistance = 128;
     this.bolts = [];
     this.rings = [];
     this.ionCooldown = 0;
@@ -226,6 +317,25 @@ export class FlightSimulator {
     this.helpOverlay = false;
     this.message = '';
     this.messageTime = 0;
+    this.stageIndex = 0;
+    this.stageTime = 0;
+    this.stageDone = false;
+    this.stageHold = 0;
+    this.stageBanner = 0;
+    this.courseComplete = false;
+    this.courseStarted = false;
+    this.approachProgress = 0;
+    this.orbiting = false;
+    this.orbitAngle = 0;
+    this.selectedScience = false;
+    this.scanned = false;
+    this.stationApproach = 0;
+    this.docked = false;
+    this.pickups = [];
+    this.collected = 0;
+    this.scanFx = 0;
+    this.lastReadout = {};
+    this.dom.complete?.classList.remove('on');
     this.stars = Array.from({ length: 110 }, () => FlightSimulator.newStar(true));
     this.rocks = Array.from({ length: 7 }, () => ({
       x: Math.random() * 2 - 1,
@@ -235,7 +345,83 @@ export class FlightSimulator {
       rot: Math.random() * 6.28,
       spin: (Math.random() - 0.5) * 0.6,
     }));
-    if (this.dom.last) this.dom.last.textContent = '—';
+    this.initStage(0);
+  }
+
+  initStage(index) {
+    this.stageIndex = Math.max(0, Math.min(STAGES.length - 1, index));
+    this.stageTime = 0;
+    this.stageDone = false;
+    this.stageHold = 0;
+    this.stageBanner = 2.6;
+    this.scanning = false;
+    const stage = STAGES[this.stageIndex];
+
+    if (stage.id === 'flight') {
+      this.orbiting = false;
+      this.pickups = [];
+      this.hull = 100;
+      this.energy = 100;
+    } else if (stage.id === 'collect') {
+      this.orbiting = false;
+      this.pickups = [
+        { nx: -0.62, ny: 0.55, type: 'crystals', phase: 0, collected: false },
+        { nx: 0.55, ny: 0.35, type: 'materials', phase: 1.2, collected: false },
+        { nx: -0.15, ny: 0.72, type: 'crystals', phase: 2.1, collected: false },
+        { nx: 0.25, ny: -0.2, type: 'data', phase: 3.3, collected: false },
+      ];
+      this.collected = 0;
+    } else if (stage.id === 'contact') {
+      this.approachProgress = 0;
+      this.orbiting = false;
+      this.orbitAngle = 0;
+      this.selectedScience = false;
+      this.scanned = false;
+      this.scanProgress = 0;
+    } else if (stage.id === 'scan') {
+      this.approachProgress = 1;
+      this.orbiting = true;
+      this.selectedScience = true;
+      this.orbitAngle = Math.PI * 0.5;
+      this.scanned = false;
+      this.scanProgress = 0;
+      this.scanFx = 0;
+    } else if (stage.id === 'repair') {
+      this.orbiting = false;
+      this.hull = 58;
+      this.energy = 100;
+      this.repairActive = false;
+      this.repairTime = 0;
+      this.repairDuration = this.getRepairDuration();
+    } else if (stage.id === 'dock') {
+      this.orbiting = false;
+      this.stationApproach = 0;
+      this.docked = false;
+    }
+
+    this.say(`TAPPA ${this.stageIndex + 1} · ${stage.title}`);
+    this.syncStage();
+    this.syncProgress();
+  }
+
+  completeStage(message) {
+    if (this.stageDone || this.courseComplete) return;
+    this.stageDone = true;
+    this.stageHold = 1.6;
+    this.say(message || 'TAPPA COMPLETATA');
+  }
+
+  finishCourse() {
+    if (this.courseComplete) return;
+    this.courseComplete = true;
+    this.stageDone = false;
+    this.stageHold = 0;
+    this.orbiting = false;
+    this.docked = true;
+    this.stageBanner = 0;
+    this.say('PERCORSO COMPLETATO · TUTTE LE PROCEDURE DELLE MISSIONI PROVATE');
+    this.syncStage();
+    this.syncProgress();
   }
 
   static newStar(initial) {
@@ -283,11 +469,18 @@ export class FlightSimulator {
     e.stopImmediatePropagation();
     if (this.keys.has(e.code)) return;
     this.keys.add(e.code);
+    const blockedDuringRepair = this.repairActive
+      && ['left', 'right', 'up', 'down', 'accelerate', 'brake', 'boost', 'shield', 'ion', 'stabilize', 'scan', 'approach'].includes(action);
+    if (blockedDuringRepair) {
+      this.say('RIPARAZIONE IN CORSO · COMANDI DI VOLO BLOCCATI');
+      return;
+    }
     this.mark(action);
     this.press(action);
   }
 
   press(action) {
+    const stage = STAGES[this.stageIndex] || STAGES[0];
     switch (action) {
       case 'boost':
         this.boost = 0.6;
@@ -302,19 +495,51 @@ export class FlightSimulator {
         this.say('SCUDO ATTIVO');
         break;
       case 'repair':
-        this.repairTime = 6.5;
-        this.say('RIPARAZIONE SCAFO · NAVE VULNERABILE');
+        this.tryRepair();
         break;
       case 'stabilize':
         this.say('STABILIZZATORE IN AZIONE');
         break;
       case 'approach':
-        this.assist = 2.6;
-        this.say('AVVICINAMENTO ASSISTITO');
+        if (stage.id === 'contact') {
+          this.selectedScience = true;
+          this.approachProgress = Math.max(0.04, this.approachProgress);
+          this.say('AVVICINAMENTO ASSISTITO · BERSAGLIO SCIENTIFICO PRIORITARIO');
+        } else if (stage.id === 'scan') {
+          if (this.orbiting) {
+            this.orbiting = false;
+            this.scanning = false;
+            this.say('ORBITA ANNULLATA · R PER RIPRISTINARLA');
+          } else {
+            this.orbiting = true;
+            this.orbitAngle = Math.PI * 0.5;
+            this.say('ORBITA RIPRISTINATA · RAGGIO DI SICUREZZA');
+          }
+        } else if (stage.id === 'dock') {
+          if (!this.docked) {
+            this.stationApproach = Math.max(0.04, this.stationApproach);
+            this.say('ATTRAZZO ASSISTITO · ALLINEAMENTO IN CORSO');
+          }
+        } else {
+          this.assist = 2.2;
+          this.say('AVVICINAMENTO ASSISTITO · NESSUN BERSAGLIO IN ORBITA');
+        }
         break;
       case 'target':
-        this.targetIdx = (this.targetIdx + 1) % TARGETS.length;
-        this.say(`CONTATTO SELEZIONATO · ${TARGETS[this.targetIdx].name}`);
+        if (stage.id === 'contact' || stage.id === 'scan') {
+          this.selectedScience = true;
+          this.say(`BERSAGLIO · ${SCIENCE_BODY.title.toUpperCase()} SELEZIONATO`);
+        } else if (stage.id === 'dock') {
+          this.say('BERSAGLIO · STAZIONE SELEZIONATA');
+        } else {
+          this.say('CONTATTO SELEZIONATO · NESSUN BERSAGLIO UTILE');
+        }
+        break;
+      case 'scan':
+        if (stage.id === 'scan' && this.orbiting) this.say('RAGGIO VERDE ATTIVO · TIENI PREMUTO E');
+        else if (stage.id === 'scan') this.say('ORBITA ASSENTE · R PER RIPRISTINARE');
+        else if (stage.id === 'contact') this.say('PRIMA ENTRA IN ORBITA CON R');
+        else this.say('NESSUN CORPO SCIENTIFICO IN ORBITA');
         break;
       case 'cockpit':
         this.cockpit = !this.cockpit;
@@ -322,7 +547,7 @@ export class FlightSimulator {
         break;
       case 'map':
         this.mapOverlay = !this.mapOverlay;
-        this.say(this.mapOverlay ? 'MAPPA MISSIONE APERTA' : 'MAPPA CHIUSA');
+        this.say(this.mapOverlay ? 'MAPPA DEL PERCORSO APERTA' : 'MAPPA CHIUSA');
         break;
       case 'pause':
         this.togglePause();
@@ -334,6 +559,33 @@ export class FlightSimulator {
       default:
         break;
     }
+  }
+
+  tryRepair() {
+    if (this.repairActive) {
+      this.say('RIPARAZIONE GIÀ IN CORSO');
+      return;
+    }
+    if (this.hull >= 99.5) {
+      this.say('SCAFO INTEGRO · NESSUNA RIPARAZIONE NECESSARIA');
+      return;
+    }
+    if (this.energy < 99.5) {
+      this.say(`ENERGIA AL ${Math.round(this.energy)}% · SERVE IL 100% PER RIPARARE`);
+      return;
+    }
+    if (this.crystals < 6 || this.materials < 10) {
+      this.say('RISORSE INSUFFICIENTI · SERVONO 6 CRISTALLI + 10 MATERIALI');
+      return;
+    }
+    this.crystals -= 6;
+    this.materials -= 10;
+    this.repairDuration = this.getRepairDuration();
+    this.repairTime = this.repairDuration;
+    this.repairActive = true;
+    this.orbiting = false;
+    this.scanning = false;
+    this.say(`RIPARAZIONE AVVIATA · ${this.repairDuration.toFixed(1).replace('.', ',')} S · NAVE VULNERABILE`);
   }
 
   /* ---------------- LOOP ---------------- */
@@ -356,18 +608,23 @@ export class FlightSimulator {
     this.shipX = Math.sin(this.time * 0.8) * 0.08;
     this.shipY = Math.sin(this.time * 0.55) * 0.06;
     this.wobble = lerp(this.wobble, 0.18, dt * 0.6);
+    this.stageBanner = Math.max(0, this.stageBanner - dt);
+    if (this.messageTime > 0) this.messageTime -= dt;
     this.advanceScene(dt, this.speed);
     this.advanceEffects(dt);
   }
 
   update(dt) {
     if (this.chip.t > 0) this.chip.t -= dt;
-    if (this.repairTime > 0) this.repairTime = Math.max(0, this.repairTime - dt);
+    this.stageTime += dt;
+    this.stageBanner = Math.max(0, this.stageBanner - dt);
+    if (this.messageTime > 0) this.messageTime -= dt;
 
-    const left = this.act('left');
-    const right = this.act('right');
-    const up = this.act('up');
-    const down = this.act('down');
+    const locked = this.repairActive;
+    const left = !locked && this.act('left');
+    const right = !locked && this.act('right');
+    const up = !locked && this.act('up');
+    const down = !locked && this.act('down');
     if (left) this.mark('left');
     if (right) this.mark('right');
     if (up) this.mark('up');
@@ -375,67 +632,140 @@ export class FlightSimulator {
     this.lateral = lerp(this.lateral, (right ? 1 : 0) - (left ? 1 : 0), Math.min(1, dt * 5));
     this.vertical = lerp(this.vertical, (up ? 1 : 0) - (down ? 1 : 0), Math.min(1, dt * 5));
 
-    const accelerate = this.act('accelerate');
-    const brake = this.act('brake');
+    const accelerate = !locked && this.act('accelerate');
+    const brake = !locked && this.act('brake');
     if (accelerate) this.mark('accelerate');
     if (brake) this.mark('brake');
     if (this.act('boost')) this.mark('boost');
     this.boost = Math.max(0, this.boost - dt);
 
-    const baseSpeed = accelerate ? 68 : brake ? 20 : 42;
-    this.speed = lerp(this.speed, baseSpeed + this.boost * 130, Math.min(1, dt * 2.4));
+    let baseSpeed = accelerate ? 68 : brake ? 20 : 42;
+    if (this.repairActive) baseSpeed = 12;
+    if (this.orbiting) baseSpeed = 0;
+    else if (this.approachProgress > 0 && this.approachProgress < 1) baseSpeed = 24;
+    else if (this.stationApproach > 0 && !this.docked) baseSpeed = 22;
+    this.speed = lerp(this.speed, this.orbiting ? 0 : baseSpeed + this.boost * 120, Math.min(1, dt * 2.4));
 
-    const shieldHeld = this.act('shield');
+    const shieldHeld = !locked && this.act('shield');
     if (shieldHeld) this.mark('shield');
     this.shield = lerp(this.shield, shieldHeld ? 1 : 0, Math.min(1, dt * 6));
 
-    if (this.act('stabilize')) {
+    if (!locked && this.act('stabilize')) {
       this.mark('stabilize');
       this.wobble = Math.max(0, this.wobble - dt * 1.5);
     } else {
       this.wobble = Math.min(0.6, this.wobble + dt * 0.035);
     }
 
+    this.energy = Math.min(100, this.energy + (this.repairActive ? 0 : 5.5) * dt);
     this.ionCooldown -= dt;
-    if (this.act('ion') && this.ionCooldown <= 0) {
+    if (!locked && this.act('ion') && this.ionCooldown <= 0) {
       this.mark('ion');
       this.bolts.push({ x: 0, y: -30, life: 1.1 });
       this.ionCooldown = 0.16;
     }
+    if (this.act('scan')) this.mark('scan');
 
-    const scanning = this.act('scan');
-    if (scanning) {
-      this.mark('scan');
-      this.scan = Math.min(1, this.scan + dt / 1.7);
-      this.ringCooldown -= dt;
-      if (this.ringCooldown <= 0) {
-        this.rings.push({ r: 26, a: 0.85 });
-        this.ringCooldown = 0.45;
-      }
-      if (this.scan >= 1 && this.scanDone <= 0) {
-        this.scanDone = 1.6;
-        this.say('CAMPIONE ACQUISITO · DATI ARCHIVIATI');
-      }
-    } else {
-      this.scan = Math.max(0, this.scan - dt * 0.8);
-    }
-    this.scanDone = Math.max(0, this.scanDone - dt);
-
-    if (this.act('approach')) this.mark('approach');
-    if (this.assist > 0) {
-      this.assist -= dt;
-      this.targetDistance = Math.max(42, this.targetDistance - dt * 26);
-      if (this.targetDistance <= 42.5 && this.assist > 0) {
-        this.assist = 0;
-        this.say('DISTANZA DI SCANSIONE · 42 U');
-      }
-    }
+    this.updateStage(dt);
+    if (this.orbiting && !this.repairActive) this.orbitAngle += dt * 0.55;
 
     this.shipX = lerp(this.shipX, this.lateral * 0.9, Math.min(1, dt * 4));
     this.shipY = lerp(this.shipY, this.vertical * 0.9, Math.min(1, dt * 4));
 
     this.advanceScene(dt, this.speed);
     this.advanceEffects(dt);
+    if (this.assist > 0) this.assist = Math.max(0, this.assist - dt);
+  }
+
+  updateStage(dt) {
+    const stage = STAGES[this.stageIndex];
+    if (!stage) return;
+
+    if (this.stageDone) {
+      this.stageHold -= dt;
+      if (this.stageHold <= 0) {
+        if (this.stageIndex >= STAGES.length - 1) this.finishCourse();
+        else this.initStage(this.stageIndex + 1);
+      }
+      return;
+    }
+    if (this.courseComplete) return;
+
+    if (stage.id === 'flight') {
+      const need = ['left', 'right', 'up', 'down', 'accelerate', 'brake', 'boost', 'shield', 'stabilize'];
+      if (need.every((id) => this.tried.has(id))) {
+        this.completeStage('TAPPA 1 COMPLETATA · ASSETTO E SISTEMI IN LINEA');
+      }
+    } else if (stage.id === 'collect') {
+      for (const p of this.pickups) {
+        if (p.collected) continue;
+        p.phase += dt * 1.4;
+        const dx = p.nx - this.shipX;
+        const dy = p.ny - this.shipY;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.38) {
+          p.nx += (this.shipX - p.nx) * Math.min(1, dt * 2.2);
+          p.ny += (this.shipY - p.ny) * Math.min(1, dt * 2.2);
+        }
+        if (d < 0.2) {
+          p.collected = true;
+          this.collected += 1;
+          if (p.type === 'crystals') this.crystals += 3;
+          else if (p.type === 'materials') this.materials += 3;
+          else if (p.type === 'data') this.data += 1;
+          else this.samples += 1;
+          this.flash = Math.max(this.flash, 0.18);
+          const name = p.type === 'crystals' ? 'CRISTALLI' : p.type === 'materials' ? 'MATERIALI' : p.type === 'data' ? 'DATI' : 'CAMPIONI';
+          this.say(`RACCOLTA · +3 ${name} · ${this.collected}/3`);
+          if (this.collected >= 3) this.completeStage('RACCOLTA COMPLETATA · RISORSE A BORDO');
+        }
+      }
+    } else if (stage.id === 'contact') {
+      if (this.approachProgress > 0 && !this.orbiting) {
+        this.approachProgress = Math.min(1, this.approachProgress + dt / 1.6);
+        if (this.approachProgress >= 1) {
+          this.orbiting = true;
+          this.orbitAngle = Math.PI * 0.5;
+          this.completeStage('ORBITA STABILE · RAGGIO DI SICUREZZA MANTENUTO');
+        }
+      }
+    } else if (stage.id === 'scan') {
+      if (this.act('scan') && this.orbiting) {
+        this.scanning = true;
+        this.scanProgress = Math.min(1, this.scanProgress + dt / 2.6);
+        this.scanFx = Math.max(0, this.scanFx - dt);
+        if (this.scanFx <= 0) {
+          this.scanFx = 0.22;
+          this.rings.push({ r: 24, a: 0.8, at: 'body' });
+        }
+        if (this.scanProgress >= 1) {
+          this.scanned = true;
+          this.scanning = false;
+          this.completeStage('ANALISI COMPLETATA · DATI ARCHIVIATI');
+        }
+      } else {
+        this.scanning = false;
+        this.scanProgress = Math.max(0, this.scanProgress - dt * 0.8);
+      }
+    } else if (stage.id === 'repair') {
+      if (this.repairActive) {
+        this.repairTime = Math.max(0, this.repairTime - dt);
+        this.hull = Math.min(100, this.hull + 46 * (dt / Math.max(0.1, this.repairDuration)));
+        if (this.repairTime <= 0) {
+          this.repairActive = false;
+          this.hull = 100;
+          this.completeStage('RIPARAZIONE COMPLETATA · SCAFO 100%');
+        }
+      }
+    } else if (stage.id === 'dock') {
+      if (this.stationApproach > 0 && !this.docked) {
+        this.stationApproach = Math.min(1, this.stationApproach + dt / 2.8);
+        if (this.stationApproach >= 1) {
+          this.docked = true;
+          this.completeStage('ATTRAZZO COMPLETATO · PERCORSO TERMINATO');
+        }
+      }
+    }
   }
 
   advanceScene(dt, speed) {
@@ -458,7 +788,7 @@ export class FlightSimulator {
   advanceEffects(dt) {
     this.bolts.forEach((b) => { b.y -= dt * 420; b.life -= dt; });
     this.bolts = this.bolts.filter((b) => b.life > 0);
-    this.rings.forEach((r) => { r.r += dt * 130; r.a -= dt * 1.1; });
+    this.rings.forEach((r) => { r.r += dt * 90; r.a -= dt * 1.1; });
     this.rings = this.rings.filter((r) => r.a > 0);
     this.flash = Math.max(0, this.flash - dt * 1.5);
     this.shake = Math.max(0, this.shake - dt * 2.4);
@@ -466,14 +796,65 @@ export class FlightSimulator {
   }
 
   syncReadout() {
-    const mode = this.running
-      ? (this.act('accelerate') ? 'EMERGENZA' : this.act('brake') ? 'MANOVRA' : 'CROCIERA')
-      : 'CROCIERA';
+    const mode = this.repairActive
+      ? 'RIPARAZIONE'
+      : this.docked
+        ? 'ATTRAZZO'
+        : this.orbiting
+          ? 'ORBITA'
+          : this.approachProgress > 0 && this.approachProgress < 1
+            ? 'AVVICINAMENTO'
+            : this.act('accelerate')
+              ? 'EMERGENZA'
+              : this.act('brake')
+                ? 'MANOVRA'
+                : 'CROCIERA';
     const speed = `${Math.round(this.speed)} U/S`;
     const attitude = this.wobble > 0.3 ? 'INSTABILE · ANOMALIA' : this.wobble > 0.08 ? 'CORREZIONE' : 'STABILE';
     if (this.lastReadout.mode !== mode && this.dom.mode) { this.dom.mode.textContent = mode; this.lastReadout.mode = mode; }
     if (this.lastReadout.speed !== speed && this.dom.speed) { this.dom.speed.textContent = speed; this.lastReadout.speed = speed; }
     if (this.lastReadout.attitude !== attitude && this.dom.attitude) { this.dom.attitude.textContent = attitude; this.lastReadout.attitude = attitude; }
+
+    const hull = `${Math.round(this.hull)}%`;
+    const energy = `${Math.round(this.energy)}%`;
+    const scan = this.scanProgress > 0.01 || this.stageIndex === 3
+      ? `${Math.round(this.scanProgress * 100)}%`
+      : '—';
+    if (this.lastReadout.hull !== hull && this.dom.hull) { this.dom.hull.textContent = hull; this.lastReadout.hull = hull; }
+    if (this.lastReadout.energy !== energy && this.dom.energy) { this.dom.energy.textContent = energy; this.lastReadout.energy = energy; }
+    if (this.lastReadout.scan !== scan && this.dom.scan) { this.dom.scan.textContent = scan; this.lastReadout.scan = scan; }
+  }
+
+  /* ---------------- GEOMETRIA ---------------- */
+  orbitLayout(w, h) {
+    const bodyR = clamp(Math.min(w, h) * 0.16, 24, 50);
+    return {
+      cx: w / 2,
+      cy: h * 0.47,
+      bodyR,
+      rw: bodyR * 2.05,
+      rh: bodyR * 1.04,
+    };
+  }
+
+  shipScreen(w, h) {
+    if (this.orbiting) {
+      const { cx, cy, rw, rh } = this.orbitLayout(w, h);
+      return {
+        x: cx + Math.cos(this.orbitAngle) * rw,
+        y: cy + Math.sin(this.orbitAngle) * rh,
+        tilt: 0.18,
+        scale: clamp(w / 700, 0.45, 0.9),
+        orbit: true,
+      };
+    }
+    return {
+      x: w / 2 + this.shipX * w * 0.14,
+      y: h * 0.76 - this.shipY * h * 0.12,
+      tilt: this.lateral * 0.3 + Math.sin(this.time * 9) * this.wobble * 0.22,
+      scale: clamp(w / 640, 0.55, 1.15),
+      orbit: false,
+    };
   }
 
   /* ---------------- DISEGNO ---------------- */
@@ -509,19 +890,26 @@ export class FlightSimulator {
 
     this.drawStars(ctx, w, h);
     this.drawRocks(ctx, w, h);
-    this.drawTargets(ctx, w, h);
-    this.drawShip(ctx, w, h);
+
+    if (this.orbiting) this.drawOrbitScene(ctx, w, h);
+    else {
+      if (this.stageIndex === 1) this.drawPickups(ctx, w, h);
+      if (this.stageIndex === 2 || this.stageIndex === 3) this.drawScienceBody(ctx, w, h);
+      if (this.stageIndex === 5 || this.docked) this.drawStation(ctx, w, h);
+      this.drawShip(ctx, w, h);
+    }
 
     if (this.shield > 0.02) {
+      const s = this.shipScreen(w, h);
       ctx.save();
       ctx.strokeStyle = `rgba(95, 231, 255, ${0.45 * this.shield})`;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(w / 2 + this.shipX * w * 0.14, h * 0.76 + this.shipY * h * 0.12, 52 + Math.sin(this.time * 8) * 2, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, 52 + Math.sin(this.time * 8) * 2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = `rgba(95, 231, 255, ${0.16 * this.shield})`;
       ctx.beginPath();
-      ctx.arc(w / 2 + this.shipX * w * 0.14, h * 0.76 + this.shipY * h * 0.12, 62, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, 62, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -532,6 +920,8 @@ export class FlightSimulator {
     this.drawRepairBar(ctx, w, h);
     if (this.mapOverlay) this.drawMap(ctx, w, h);
     if (this.helpOverlay) this.drawHelp(ctx, w, h);
+    this.drawStageBanner(ctx, w, h);
+    if (this.courseComplete) this.drawCourseComplete(ctx, w, h);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(230, 250, 255, ${this.flash * 0.55})`;
       ctx.fillRect(0, 0, w, h);
@@ -540,7 +930,7 @@ export class FlightSimulator {
       ctx.font = '9px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = `rgba(95, 231, 255, ${clamp(this.messageTime, 0, 1)})`;
-      ctx.fillText(this.message, w / 2, h - 12);
+      ctx.fillText(this.message, w / 2, h - 10);
     }
     ctx.restore();
   }
@@ -594,38 +984,219 @@ export class FlightSimulator {
     }
   }
 
-  drawTargets(ctx, w, h) {
+  drawAsteroidBody(ctx, x, y, radius, green = false) {
     ctx.save();
-    ctx.font = '7.5px monospace';
-    TARGETS.forEach((t, i) => {
-      const active = i === this.targetIdx;
-      const x = t.nx * w;
-      const y = t.ny * h + Math.sin(this.time * 1.4 + i) * 5;
-      const size = active ? 11 : 8;
-      ctx.strokeStyle = active ? 'rgba(255, 154, 60, 0.95)' : 'rgba(95, 231, 255, 0.35)';
-      ctx.lineWidth = active ? 1.4 : 1;
+    ctx.translate(x, y);
+    ctx.rotate(this.time * 0.1);
+    const halo = ctx.createRadialGradient(0, 0, radius * 0.2, 0, 0, radius * 2.1);
+    halo.addColorStop(0, green ? 'rgba(85, 230, 165, 0.3)' : 'rgba(120, 180, 210, 0.18)');
+    halo.addColorStop(1, 'rgba(85, 230, 165, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let i = 0; i < 11; i += 1) {
+      const a = (i / 11) * Math.PI * 2;
+      const rr = radius * (0.8 + ((Math.sin(i * 2.9 + 1.4) + 1) / 2) * 0.28);
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const rock = ctx.createRadialGradient(-radius * 0.3, -radius * 0.3, radius * 0.1, 0, 0, radius);
+    rock.addColorStop(0, green ? '#20443c' : '#263645');
+    rock.addColorStop(1, green ? '#0a1c1a' : '#0d1620');
+    ctx.fillStyle = rock;
+    ctx.strokeStyle = green ? 'rgba(125, 255, 200, 0.85)' : 'rgba(140, 190, 210, 0.6)';
+    ctx.lineWidth = 1.4;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = green ? 'rgba(85, 230, 165, 0.35)' : 'rgba(150, 180, 195, 0.22)';
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 4; i += 1) {
+      const a = i * 1.7 + 0.4;
       ctx.beginPath();
-      ctx.moveTo(x - size, y - size + 4); ctx.lineTo(x - size, y - size); ctx.lineTo(x - size + 4, y - size);
-      ctx.moveTo(x + size - 4, y - size); ctx.lineTo(x + size, y - size); ctx.lineTo(x + size, y - size + 4);
-      ctx.moveTo(x - size, y + size - 4); ctx.lineTo(x - size, y + size); ctx.lineTo(x - size + 4, y + size);
-      ctx.moveTo(x + size - 4, y + size); ctx.lineTo(x + size, y + size); ctx.lineTo(x + size, y + size - 4);
+      ctx.arc(Math.cos(a) * radius * 0.35, Math.sin(a) * radius * 0.35, radius * (0.1 + i * 0.035), 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = active ? 'rgba(255, 154, 60, 0.95)' : 'rgba(95, 231, 255, 0.45)';
-      ctx.textAlign = 'left';
-      ctx.fillText(t.name, x + size + 5, y - 1);
-      if (active) {
-        ctx.fillStyle = 'rgba(180, 210, 225, 0.8)';
-        ctx.fillText(`${Math.round(this.targetDistance)} U · R PER AVVICINARE`, x + size + 5, y + 9);
+    }
+    ctx.restore();
+  }
+
+  drawScienceBody(ctx, w, h) {
+    const p = this.approachProgress;
+    const x = w / 2 + (1 - p) * w * 0.22;
+    const y = h * 0.38 + (1 - p) * h * 0.04;
+    const radius = 18 + p * 15;
+    this.drawAsteroidBody(ctx, x, y, radius, true);
+    ctx.save();
+    ctx.font = '7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(125, 255, 200, 0.9)';
+    ctx.fillText('CORPO SCIENTIFICO', x, y - radius - 22);
+    ctx.fillStyle = 'rgba(190, 225, 215, 0.85)';
+    const dist = Math.round(lerp(340, 78, p));
+    ctx.fillText(`${dist} U · PRIORITÀ DI PUNTAMENTO`, x, y - radius - 11);
+    ctx.strokeStyle = 'rgba(85, 230, 165, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 7 + Math.sin(this.time * 3) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawOrbitScene(ctx, w, h) {
+    const { cx, cy, bodyR, rw, rh } = this.orbitLayout(w, h);
+    this.drawAsteroidBody(ctx, cx, cy, bodyR, true);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(85, 230, 165, 0.32)';
+    ctx.setLineDash([4, 5]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const ship = this.shipScreen(w, h);
+    if (this.scanning) {
+      const beam = ctx.createLinearGradient(ship.x, ship.y, cx, cy);
+      beam.addColorStop(0, 'rgba(125, 255, 200, 0.95)');
+      beam.addColorStop(1, 'rgba(85, 230, 165, 0.25)');
+      ctx.strokeStyle = beam;
+      ctx.lineWidth = 3.2;
+      ctx.shadowColor = 'rgba(85, 230, 165, 0.9)';
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(225, 255, 240, 0.85)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      for (let i = 0; i < 3; i += 1) {
+        const rr = bodyR + 6 + ((this.time * 26 + i * 12) % 34);
+        ctx.strokeStyle = `rgba(85, 230, 165, ${0.5 - i * 0.12})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        ctx.stroke();
       }
-    });
+    }
+
+    ctx.font = '7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(125, 255, 200, 0.95)';
+    ctx.fillText('CORPO SCIENTIFICO', cx, cy - bodyR - 24);
+    ctx.fillStyle = 'rgba(215, 245, 235, 0.9)';
+    ctx.fillText(SCIENCE_BODY.title.toUpperCase(), cx, cy - bodyR - 14);
+    ctx.fillStyle = 'rgba(140, 190, 180, 0.8)';
+    ctx.fillText('ORBITA STABILE · RAGGIO DI SICUREZZA', cx, cy + bodyR + 30);
+    if (this.scanProgress > 0.01 || this.scanning) {
+      ctx.font = '13px monospace';
+      ctx.fillStyle = 'rgba(85, 230, 165, 0.95)';
+      ctx.fillText(`${Math.round(this.scanProgress * 100)}%`, cx, cy + bodyR + 46);
+    }
+    ctx.restore();
+
+    this.drawShipShape(ctx, ship.x, ship.y, ship.scale * 0.82, ship.tilt);
+  }
+
+  drawPickups(ctx, w, h) {
+    for (const p of this.pickups) {
+      if (p.collected) continue;
+      const x = w / 2 + p.nx * w * 0.14;
+      const y = h * 0.76 - p.ny * h * 0.12 + Math.sin(this.time * 2 + p.phase) * 2;
+      const color = p.type === 'crystals' ? '#5fe7ff' : p.type === 'materials' ? '#ff9a3c' : p.type === 'data' ? '#b27cff' : '#55e6a5';
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(this.time * 0.9 + p.phase);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = 'rgba(6, 26, 36, 0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(6, 0);
+      ctx.lineTo(0, 7);
+      ctx.lineTo(-6, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color;
+      ctx.font = '6.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.type === 'crystals' ? 'CRISTALLI' : p.type === 'materials' ? 'MATERIALI' : p.type === 'data' ? 'DATI' : 'CAMPIONI', x, y + 18);
+    }
+  }
+
+  drawStation(ctx, w, h) {
+    const p = this.stationApproach;
+    const scale = 0.3 + p * 0.7;
+    const x = w / 2 + (1 - p) * w * 0.24;
+    const y = h * 0.34 + p * h * 0.12;
+    const R = 26 * scale;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = 'rgba(95, 231, 255, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(95, 231, 255, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.66, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i / 4) * Math.PI * 2 + this.time * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * R * 0.25, Math.sin(a) * R * 0.25);
+      ctx.lineTo(Math.cos(a) * R, Math.sin(a) * R);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 154, 60, 0.9)';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * R, Math.sin(a) * R, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(12, 34, 52, 0.95)';
+    ctx.strokeStyle = 'rgba(150, 236, 255, 0.9)';
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (this.docked) {
+      ctx.strokeStyle = 'rgba(85, 230, 165, 0.9)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, R + 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = '7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(150, 220, 245, 0.9)';
+    ctx.fillText('STAZIONE ORBITALE ARES', x, y - R - 14);
+    ctx.fillStyle = 'rgba(190, 220, 235, 0.75)';
+    ctx.fillText(this.docked ? 'ATTRAZZO COMPLETATO' : 'R · ATTRAZZO ASSISTITO', x, y - R - 4);
     ctx.restore();
   }
 
   drawShip(ctx, w, h) {
-    const x = w / 2 + this.shipX * w * 0.14;
-    const y = h * 0.76 + this.shipY * h * 0.12;
-    const scale = clamp(w / 640, 0.55, 1.15);
-    const tilt = this.lateral * 0.3 + Math.sin(this.time * 9) * this.wobble * 0.22;
+    const s = this.shipScreen(w, h);
+    this.drawShipShape(ctx, s.x, s.y, s.scale, s.tilt);
+  }
+
+  drawShipShape(ctx, x, y, scale, tilt) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tilt);
@@ -679,70 +1250,151 @@ export class FlightSimulator {
     ctx.moveTo(13, 8); ctx.lineTo(7, 10);
     ctx.stroke();
 
-    if (this.wobble > 0.25) {
+    if (this.repairActive) {
+      ctx.strokeStyle = `rgba(255, 120, 90, ${0.5 + Math.sin(this.time * 8) * 0.25})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (this.wobble > 0.25) {
       ctx.strokeStyle = `rgba(178, 124, 255, ${this.wobble * 0.5})`;
       ctx.beginPath();
       ctx.arc(0, 0, 30 + Math.sin(this.time * 6) * 4, 0.4, 2.2);
       ctx.stroke();
     }
     ctx.restore();
+
+    if (this.repairActive) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 170, 110, 0.8)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 5; i += 1) {
+        const a = this.time * 4 + i * 1.3;
+        const r0 = 14 + (i % 2) * 4;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
+        ctx.lineTo(x + Math.cos(a) * (r0 + 9), y + Math.sin(a) * (r0 + 9));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   drawEffects(ctx, w, h) {
-    const x = w / 2 + this.shipX * w * 0.14;
-    const y = h * 0.76 + this.shipY * h * 0.12;
+    const s = this.shipScreen(w, h);
+    const { cx, cy } = this.orbitLayout(w, h);
     ctx.save();
     for (const b of this.bolts) {
       ctx.strokeStyle = `rgba(120, 240, 255, ${clamp(b.life, 0, 1)})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(x + b.x, y + b.y);
-      ctx.lineTo(x + b.x, y + b.y + 16);
+      ctx.moveTo(s.x + b.x, s.y + b.y);
+      ctx.lineTo(s.x + b.x, s.y + b.y + 16);
       ctx.stroke();
     }
     for (const r of this.rings) {
+      const ox = r.at === 'body' ? cx : s.x;
+      const oy = r.at === 'body' ? cy : s.y;
       ctx.strokeStyle = `rgba(85, 230, 165, ${clamp(r.a, 0, 1) * 0.7})`;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(x, y, r.r, 0, Math.PI * 2);
+      ctx.arc(ox, oy, r.r, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
   }
 
   drawRepairBar(ctx, w, h) {
-    if (this.repairTime <= 0) return;
-    const bw = Math.min(200, w * 0.34);
+    if (!this.repairActive) return;
+    const bw = Math.min(220, w * 0.38);
     const x = 14;
-    const y = h - 78;
-    const progress = 1 - this.repairTime / 6.5;
+    const y = h - 82;
+    const progress = 1 - this.repairTime / Math.max(0.1, this.repairDuration);
     ctx.save();
     ctx.font = '7px monospace';
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255, 154, 60, 0.85)';
-    ctx.fillText('RIPARAZIONE SCAFO · COMANDI BLOCCATI', x, y - 6);
+    ctx.fillStyle = 'rgba(255, 154, 60, 0.9)';
+    ctx.fillText(`RIPARAZIONE SCAFO · ${Math.round(progress * 100)}% · COMANDI BLOCCATI`, x, y - 6);
     ctx.strokeStyle = 'rgba(255, 154, 60, 0.35)';
     ctx.strokeRect(x, y, bw, 5);
-    ctx.fillStyle = 'rgba(255, 154, 60, 0.85)';
+    ctx.fillStyle = 'rgba(255, 154, 60, 0.9)';
     ctx.fillRect(x + 1, y + 1, (bw - 2) * progress, 3);
+    ctx.fillStyle = 'rgba(255, 200, 160, 0.8)';
+    ctx.fillText('NAVE VULNERABILE · NESSUNA CURA AUTOMATICA', x, y + 15);
     ctx.restore();
   }
 
   drawScanBar(ctx, w, h) {
-    const bw = Math.min(200, w * 0.34);
+    const relevant = this.scanProgress > 0.01 || this.stageIndex === 2 || this.stageIndex === 3;
+    if (!relevant || this.repairActive) return;
+    const bw = Math.min(230, w * 0.4);
     const x = 14;
     const y = h - 52;
+    const pct = Math.round(this.scanProgress * 100);
     ctx.save();
     ctx.font = '7px monospace';
-    ctx.fillStyle = 'rgba(95, 231, 255, 0.7)';
     ctx.textAlign = 'left';
-    ctx.fillText('SCANSIONE SCIENTIFICA', x, y - 6);
-    ctx.strokeStyle = 'rgba(95, 231, 255, 0.3)';
+    ctx.fillStyle = 'rgba(85, 230, 165, 0.85)';
+    ctx.fillText(`SCANSIONE SCIENTIFICA · ${pct}%`, x, y - 6);
+    ctx.strokeStyle = 'rgba(85, 230, 165, 0.35)';
     ctx.strokeRect(x, y, bw, 5);
-    ctx.fillStyle = this.scan >= 1 ? 'rgba(85, 230, 165, 0.9)' : 'rgba(95, 231, 255, 0.8)';
-    ctx.fillRect(x + 1, y + 1, (bw - 2) * this.scan, 3);
-    ctx.fillStyle = 'rgba(140, 170, 185, 0.65)';
-    ctx.fillText(`BERSAGLIO ${TARGETS[this.targetIdx].name} · ${Math.round(this.targetDistance)} U`, x, y + 17);
+    ctx.fillStyle = this.scanning ? 'rgba(125, 255, 200, 0.95)' : 'rgba(85, 230, 165, 0.75)';
+    ctx.fillRect(x + 1, y + 1, (bw - 2) * this.scanProgress, 3);
+    ctx.fillStyle = 'rgba(180, 220, 210, 0.85)';
+    const state = this.orbiting
+      ? this.scanning ? 'RAGGIO VERDE ATTIVO' : 'ORBITA STABILE · TIENI PREMUTO E'
+      : 'FUORI ORBITA · R PER AVVICINARTI';
+    ctx.fillText(`${SCIENCE_BODY.title.toUpperCase()} · ${state}`, x, y + 17);
+    ctx.restore();
+  }
+
+  drawStageBanner(ctx, w, h) {
+    if (this.stageBanner <= 0 || this.courseComplete) return;
+    const stage = STAGES[this.stageIndex];
+    if (!stage) return;
+    const alpha = clamp(this.stageBanner, 0, 1);
+    const pw = Math.min(330, w * 0.74);
+    const x = (w - pw) / 2;
+    const y = 10;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(4, 14, 24, 0.82)';
+    ctx.strokeStyle = 'rgba(85, 230, 165, 0.45)';
+    ctx.fillRect(x, y, pw, 46);
+    ctx.strokeRect(x, y, pw, 46);
+    ctx.font = '8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(85, 230, 165, 0.95)';
+    ctx.fillText(`TAPPA ${this.stageIndex + 1} / ${STAGES.length} · ${stage.title}`, w / 2, y + 16);
+    ctx.fillStyle = 'rgba(205, 225, 220, 0.85)';
+    ctx.font = '7px monospace';
+    const line = stage.objective.length > 70 ? `${stage.objective.slice(0, 69)}…` : stage.objective;
+    ctx.fillText(line, w / 2, y + 29);
+    ctx.fillStyle = 'rgba(95, 231, 255, 0.75)';
+    ctx.fillText(stage.hint, w / 2, y + 39);
+    ctx.restore();
+  }
+
+  drawCourseComplete(ctx, w, h) {
+    const pw = Math.min(360, w * 0.82);
+    const ph = 106;
+    const x = (w - pw) / 2;
+    const y = h / 2 - ph / 2;
+    ctx.save();
+    ctx.fillStyle = 'rgba(3, 14, 20, 0.92)';
+    ctx.strokeStyle = 'rgba(85, 230, 165, 0.65)';
+    ctx.fillRect(x, y, pw, ph);
+    ctx.strokeRect(x, y, pw, ph);
+    ctx.textAlign = 'center';
+    ctx.font = '12px monospace';
+    ctx.fillStyle = 'rgba(125, 255, 200, 0.95)';
+    ctx.fillText('PERCORSO COMPLETATO', w / 2, y + 30);
+    ctx.font = '8px monospace';
+    ctx.fillStyle = 'rgba(215, 240, 235, 0.9)';
+    ctx.fillText('6 / 6 TAPPE · MECCANICHE DELLE MISSIONI PROVATE', w / 2, y + 50);
+    ctx.fillStyle = 'rgba(95, 231, 255, 0.8)';
+    ctx.fillText('VOLO · RACCOLTA · ORBITA · SCANSIONE · RIPARAZIONE · ATTRAZZO', w / 2, y + 68);
+    ctx.fillStyle = 'rgba(160, 190, 185, 0.75)';
+    ctx.fillText('AZZERA IL PERCORSO PER RIPROVARE LE TAPPE', w / 2, y + 86);
     ctx.restore();
   }
 
@@ -774,51 +1426,64 @@ export class FlightSimulator {
   }
 
   drawMap(ctx, w, h) {
-    const pw = Math.min(250, w * 0.48);
-    const ph = Math.min(146, h * 0.58);
-    const x = w - pw - 12;
-    const y = 12;
+    const pw = Math.min(380, w * 0.86);
+    const ph = Math.min(170, h - 30);
+    const x = (w - pw) / 2;
+    const y = (h - ph) / 2;
     ctx.save();
-    ctx.fillStyle = 'rgba(4, 14, 24, 0.88)';
+    ctx.fillStyle = 'rgba(4, 14, 24, 0.94)';
     ctx.strokeStyle = 'rgba(95, 231, 255, 0.45)';
     ctx.fillRect(x, y, pw, ph);
     ctx.strokeRect(x, y, pw, ph);
-    ctx.font = '7px monospace';
-    ctx.fillStyle = 'rgba(95, 231, 255, 0.8)';
-    ctx.fillText('MAPPA SETTORE · ADDESTRAMENTO', x + 8, y + 12);
-    ctx.strokeStyle = 'rgba(95, 231, 255, 0.1)';
-    for (let i = 1; i < 4; i += 1) {
-      ctx.beginPath();
-      ctx.moveTo(x + 8, y + 12 + (i * (ph - 22)) / 4);
-      ctx.lineTo(x + pw - 8, y + 12 + (i * (ph - 22)) / 4);
-      ctx.stroke();
+    ctx.font = '8px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(95, 231, 255, 0.85)';
+    ctx.fillText('PERCORSO DI ADDESTRAMENTO · SEI TAPPE', x + 10, y + 15);
+
+    const startX = x + 26;
+    const step = (pw - 52) / (STAGES.length - 1);
+    const baseY = y + ph * 0.52;
+    ctx.strokeStyle = 'rgba(95, 231, 255, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < STAGES.length; i += 1) {
+      const px = startX + step * i;
+      const py = baseY + Math.sin(i * 1.1) * 12;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
-    const sx = x + pw * 0.5;
-    const sy = y + ph - 20;
-    const tx = x + pw * TARGETS[this.targetIdx].nx;
-    const ty = y + 22 + ph * TARGETS[this.targetIdx].ny * 0.5;
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(255, 154, 60, 0.55)';
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(tx, ty);
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(95, 231, 255, 0.95)';
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - 7); ctx.lineTo(sx - 4, sy + 4); ctx.lineTo(sx + 4, sy + 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 154, 60, 0.95)';
-    ctx.fillRect(tx - 2, ty - 2, 5, 5);
-    ctx.fillStyle = 'rgba(180, 210, 225, 0.8)';
-    ctx.fillText(`${Math.round(this.targetDistance)} U`, Math.min(tx + 6, x + pw - 34), ty + 3);
+
+    STAGES.forEach((stage, i) => {
+      const px = startX + step * i;
+      const py = baseY + Math.sin(i * 1.1) * 12;
+      const done = this.courseComplete || i < this.stageIndex;
+      const active = !this.courseComplete && i === this.stageIndex;
+      ctx.fillStyle = done ? 'rgba(85, 230, 165, 0.95)' : active ? 'rgba(95, 231, 255, 0.95)' : 'rgba(120, 150, 170, 0.45)';
+      ctx.beginPath();
+      ctx.arc(px, py, active ? 5 : 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      if (active) {
+        ctx.strokeStyle = 'rgba(95, 231, 255, 0.7)';
+        ctx.beginPath();
+        ctx.arc(px, py, 9 + Math.sin(this.time * 3) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.font = '6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = done ? 'rgba(150, 240, 205, 0.9)' : active ? 'rgba(190, 240, 255, 0.95)' : 'rgba(140, 160, 175, 0.6)';
+      const label = stage.title.length > 11 ? stage.title.slice(0, 10) : stage.title;
+      ctx.fillText(label, px, py + 20);
+    });
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(160, 190, 185, 0.8)';
+    ctx.fillText(`TAPPA ${Math.min(this.stageIndex + 1, STAGES.length)} · ${STAGES[this.stageIndex].hint}`, x + 10, y + ph - 10);
     ctx.restore();
   }
 
   drawHelp(ctx, w, h) {
-    const pw = Math.min(360, w * 0.78);
-    const ph = Math.min(h - 24, 250);
+    const pw = Math.min(390, w * 0.84);
+    const ph = Math.min(h - 22, 264);
     const x = (w - pw) / 2;
     const y = (h - ph) / 2;
     ctx.save();
@@ -830,11 +1495,12 @@ export class FlightSimulator {
     ctx.font = '8px monospace';
     ctx.fillText('RIFERIMENTO COMANDI · F1 PER CHIUDERE', x + 10, y + 14);
     const colW = (pw - 26) / 2;
-    const rowH = Math.min(13, (ph - 30) / 9);
+    const rows = Math.ceil(BINDING_ACTIONS.length / 2);
+    const rowH = Math.min(12, (ph - 30) / Math.max(1, rows));
     ctx.font = '7px monospace';
     BINDING_ACTIONS.forEach((a, i) => {
-      const col = Math.floor(i / 9);
-      const row = i % 9;
+      const col = i < rows ? 0 : 1;
+      const row = i % rows;
       const cx = x + 10 + col * colW;
       const cy = y + 28 + row * rowH;
       const keys = this.codesFor(a.id).map(keyLabel).join('/');

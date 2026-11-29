@@ -70,6 +70,58 @@ export class Effects {
       scene.add(mesh);
       this.rings.push({ mesh, life: 0, max: 1, scale: 1 });
     }
+
+    // Raggio di scansione scientifica: cilindro verde additivo dalla prua
+    // al corpo analizzato, con un nucleo luminoso più sottile.
+    this.scanBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 1.7, 1, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x55e6a5, transparent: true, opacity: 0,
+        depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      }),
+    );
+    this.scanBeamCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.42, 1, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xd8ffe9, transparent: true, opacity: 0,
+        depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      }),
+    );
+    this.scanBeam.visible = false;
+    this.scanBeamCore.visible = false;
+    this.scanBeam.frustumCulled = false;
+    this.scanBeamCore.frustumCulled = false;
+    scene.add(this.scanBeam, this.scanBeamCore);
+    this._beamMid = new THREE.Vector3();
+    this._beamDir = new THREE.Vector3();
+    this._beamUp = new THREE.Vector3(0, 1, 0);
+    this._beamQuat = new THREE.Quaternion();
+  }
+
+  /** Aggiorna il raggio verde di scansione (intensità 0 = spento). */
+  setScanBeam(start, end, intensity = 0) {
+    const active = start && end && intensity > 0.01;
+    this.scanBeam.visible = !!active;
+    this.scanBeamCore.visible = !!active;
+    if (!active) return;
+    this._beamDir.copy(end).sub(start);
+    const len = this._beamDir.length();
+    if (len < 0.5) {
+      this.scanBeam.visible = false;
+      this.scanBeamCore.visible = false;
+      return;
+    }
+    this._beamDir.normalize();
+    this._beamMid.copy(start).add(end).multiplyScalar(0.5);
+    this._beamQuat.setFromUnitVectors(this._beamUp, this._beamDir);
+    const pulse = 0.9 + Math.sin(performance.now() * 0.02) * 0.1;
+    for (const mesh of [this.scanBeam, this.scanBeamCore]) {
+      mesh.position.copy(this._beamMid);
+      mesh.quaternion.copy(this._beamQuat);
+      mesh.scale.set(pulse, len, pulse);
+    }
+    this.scanBeam.material.opacity = 0.16 + intensity * 0.24;
+    this.scanBeamCore.material.opacity = 0.3 + intensity * 0.4;
   }
 
   spawn(pos, vel, color, size, life) {
@@ -147,6 +199,7 @@ export class Effects {
     this.points.geometry.attributes.position.needsUpdate = true;
     this.points.geometry.attributes.aSize.needsUpdate = true;
     this.rings.forEach((r) => { r.life = 0; r.mesh.visible = false; });
+    this.setScanBeam(null, null, 0);
   }
 
   update(dt) {

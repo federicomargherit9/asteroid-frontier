@@ -211,6 +211,12 @@ export class Ship {
     this.anomalyIntensity = 0;
     this.approachTarget = null;
     this.approachDistance = Infinity;
+    this.orbiting = false;
+    this.orbitAngle = 0;
+    this.orbitRadius = 52;
+    this.orbitDir = 1;
+    this.orbitSpeed = 0.48;
+    this._orbitReady = false;
     this.lastImpact = null;
     this.zoneIndex = 0;
     this.startZ = 0;
@@ -245,6 +251,12 @@ export class Ship {
     this.anomalyIntensity = 0;
     this.approachTarget = null;
     this.approachDistance = Infinity;
+    this.orbiting = false;
+    this.orbitAngle = 0;
+    this.orbitRadius = 52;
+    this.orbitDir = 1;
+    this.orbitSpeed = 0.48;
+    this._orbitReady = false;
     this.lastImpact = null;
     this.model.visible = true;
     this.model.position.copy(this.pos);
@@ -263,12 +275,57 @@ export class Ship {
     this.approachDistance = this.approachTarget
       ? this.approachTarget.mesh.position.distanceTo(this.pos)
       : Infinity;
+    this.orbiting = false;
+    this._orbitReady = false;
+    if (this.approachTarget && !this.approachTarget.isStation) {
+      const p = this.approachTarget.mesh.position;
+      this.orbitAngle = Math.atan2(this.pos.y - p.y, this.pos.x - p.x);
+      this.orbitRadius = Math.max(52, Math.hypot(this.pos.x - p.x, this.pos.y - p.y));
+      this.orbitDir = (this.pos.x - p.x) >= 0 ? 1 : -1;
+    }
     if (!this.approachTarget) this.mode = 'cruise';
   }
 
   clearApproach() {
     this.approachTarget = null;
     this.approachDistance = Infinity;
+    this.orbiting = false;
+    this._orbitReady = false;
+  }
+
+  /**
+   * Orbita stabile attorno a un corpo: la nave mantiene un raggio di
+   * sicurezza, gira sul piano laterale e resta 64 unità dietro il centro.
+   * Il pilota può invertire il senso di rotazione con A/D; i propulsori
+   * principali (SHIFT o impulso) interrompono l'orbita.
+   */
+  enterOrbit(dt, body, ctrl = {}) {
+    const p = body.mesh.position;
+    this.orbiting = true;
+    this.mode = 'orbit';
+    if (!this._orbitReady) {
+      this._orbitReady = true;
+      this.orbitAngle = Math.atan2(this.pos.y - p.y, this.pos.x - p.x);
+    }
+    const desiredRadius = Math.max(48, Math.min(82, (body.radius || 15) * 1.1 + 38));
+    this.orbitRadius += (desiredRadius - this.orbitRadius) * Math.min(1, dt * 1.6);
+    this.orbitSpeed = 0.46 + this.state.level('maneuver') * 0.02;
+    const steer = Number(ctrl.x) || 0;
+    if (Math.abs(steer) > 0.35) this.orbitDir = steer > 0 ? 1 : -1;
+    this.orbitAngle += this.orbitSpeed * this.orbitDir * dt;
+
+    const destX = p.x + Math.cos(this.orbitAngle) * this.orbitRadius;
+    const destY = p.y + Math.sin(this.orbitAngle) * this.orbitRadius;
+    const destZ = p.z + 64;
+    const prevX = this.pos.x;
+    const prevY = this.pos.y;
+    const k = Math.min(1, dt * 2.4);
+    this.pos.x += (destX - this.pos.x) * k;
+    this.pos.y += (destY - this.pos.y) * k;
+    this.pos.z += (destZ - this.pos.z) * k;
+    this.vx = (this.pos.x - prevX) / Math.max(dt, 0.0001);
+    this.vy = (this.pos.y - prevY) / Math.max(dt, 0.0001);
+    this.speed += (0 - this.speed) * Math.min(1, dt * 3.2);
   }
 
   get distance() { return Math.max(0, this.startZ - this.pos.z); }
@@ -289,11 +346,12 @@ export class Ship {
     this.shieldDelay = Math.max(0, this.shieldDelay - dt);
 
     /* ---- modalità di navigazione ---- */
-    const approach = this.approachTarget;
+    let approach = this.approachTarget;
     let steerX = ctrl.x;
     let steerY = ctrl.y;
     let target = st.cruiseSpeed();
     let maneuver = !!ctrl.maneuver;
+    let orbitActive = false;
     this.repairing = !!ctrl.repair;
 
     if (approach) {
@@ -302,28 +360,33 @@ export class Ship {
       const dy = p.y - this.pos.y;
       const dz = p.z - this.pos.z;
       this.approachDistance = Math.hypot(dx, dy, dz);
-      const flat = Math.hypot(dx, dy);
-      // In prossimità del corpo la rotta diventa un'orbita: componente
-      // tangenziale costante e correzione radiale verso il raggio di sicurezza.
-      if (this.approachDistance < 150 && flat > 1) {
-        const nx = dx / flat;
-        const ny = dy / flat;
-        const radial = (flat - 52) / 46;
-        steerX = Math.max(-1, Math.min(1, nx * radial - ny * 0.92));
-        steerY = Math.max(-1, Math.min(1, ny * radial + nx * 0.92));
+      const station = !!approach.isStation;
+      const wantOrbit = !station && (this.orbiting || this.approachDistance < 132);
+
+      if (wantOrbit && this.orbiting && (ctrl.emergency || ctrl.boost)) {
+        // I propulsori principali interrompono l'orbita e riprendono la rotta.
+        this.clearApproach();
+        approach = null;
+      } else if (wantOrbit) {
+        orbitActive = true;
+        this.enterOrbit(dt, approach, ctrl);
+        maneuver = true;
+        target = 0;
       } else {
-        steerX = Math.max(-1, Math.min(1, dx / 34));
-        steerY = Math.max(-1, Math.min(1, dy / 28));
+        const gainX = station ? 34 : 58;
+        const gainY = station ? 30 : 52;
+        steerX = Math.max(-1, Math.min(1, dx / gainX));
+        steerY = Math.max(-1, Math.min(1, dy / gainY));
+        target = this.approachDistance > 320
+          ? st.cruiseSpeed() * 1.45
+          : this.approachDistance > 130
+            ? st.maneuverSpeed() * 1.8
+            : this.approachDistance > 78
+              ? st.maneuverSpeed() * 0.8
+              : 0;
+        maneuver = true;
+        if (this.approachDistance < 110) this.speed = Math.max(0, this.speed - 36 * dt);
       }
-      target = this.approachDistance > 280
-        ? st.cruiseSpeed() * 1.5
-        : this.approachDistance > 120
-          ? st.maneuverSpeed() * 1.9
-          : this.approachDistance > 62
-            ? st.maneuverSpeed() * 0.85
-            : 0;
-      maneuver = true;
-      if (this.approachDistance < 130) this.speed = Math.max(0, this.speed - 32 * dt);
     }
 
     if (ctrl.repair) {
@@ -335,7 +398,7 @@ export class Ship {
     }
     if (ctrl.emergency && !maneuver && !ctrl.repair) target = st.maxSpeed();
     if (maneuver) target = approach ? target : st.maneuverSpeed();
-    this.mode = ctrl.repair ? 'repair' : maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
+    this.mode = ctrl.repair ? 'repair' : orbitActive ? 'orbit' : maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
 
     this.boosting = false;
     if (ctrl.boost && !this.energyLocked && !this.repairing && this.boostCharge > 1 && this.energy > 2 && !this.scanning) {
@@ -348,9 +411,13 @@ export class Ship {
       this.boostCharge = Math.min(100, this.boostCharge + 10 * dt);
     }
 
-    const approachStopped = !!approach && this.approachDistance <= 62;
-    this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.9 : maneuver ? 3.2 : 2.1));
-    this.speed = Math.max(approachStopped ? 0 : st.minSpeed() * 0.7, this.speed);
+    const approachStopped = !!approach && !!approach.isStation && this.approachDistance <= 58;
+    if (orbitActive) {
+      this.speed += (target - this.speed) * Math.min(1, dt * 3.2);
+    } else {
+      this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.9 : maneuver ? 3.2 : 2.1));
+      this.speed = Math.max(approachStopped ? 0 : st.minSpeed() * 0.7, this.speed);
+    }
 
     /* ---- manovra ---- */
     const basePrecision = this.mode === 'maneuver' ? 1.3 : this.mode === 'emergency' ? 0.72 : 1;
@@ -396,18 +463,20 @@ export class Ship {
       this.engine.addShake(0.045 * this.anomalyIntensity * (this.stabilizing ? 0.2 : 1));
     }
 
-    this.pos.x += this.vx * dt;
-    this.pos.y += this.vy * dt;
-    this.pos.z -= this.speed * dt;
+    if (!orbitActive) {
+      this.pos.x += this.vx * dt;
+      this.pos.y += this.vy * dt;
+      this.pos.z -= this.speed * dt;
 
-    /* ---- limiti del corridoio ---- */
-    if (limits) {
-      const minX = limits.centerX - limits.halfW;
-      const maxX = limits.centerX + limits.halfW;
-      if (this.pos.x < minX) { this.pos.x = minX; this.vx = Math.max(0, this.vx); }
-      if (this.pos.x > maxX) { this.pos.x = maxX; this.vx = Math.min(0, this.vx); }
-      if (this.pos.y < -limits.halfH) { this.pos.y = -limits.halfH; this.vy = Math.max(0, this.vy); }
-      if (this.pos.y > limits.halfH) { this.pos.y = limits.halfH; this.vy = Math.min(0, this.vy); }
+      /* ---- limiti del corridoio ---- */
+      if (limits) {
+        const minX = limits.centerX - limits.halfW;
+        const maxX = limits.centerX + limits.halfW;
+        if (this.pos.x < minX) { this.pos.x = minX; this.vx = Math.max(0, this.vx); }
+        if (this.pos.x > maxX) { this.pos.x = maxX; this.vx = Math.min(0, this.vx); }
+        if (this.pos.y < -limits.halfH) { this.pos.y = -limits.halfH; this.vy = Math.max(0, this.vy); }
+        if (this.pos.y > limits.halfH) { this.pos.y = limits.halfH; this.vy = Math.min(0, this.vy); }
+      }
     }
 
     /* ---- energia, scudo, riparazione ---- */

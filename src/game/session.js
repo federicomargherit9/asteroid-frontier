@@ -40,6 +40,10 @@ export class GameSession {
     this.scanProgress = 0;
     this.scanTarget = null;
     this.scanHint = '';
+    this.scanTitle = '';
+    this.scanPhase = '';
+    this.scanPrompt = false;
+    this.scanFxTimer = 0;
     this.selectedTarget = null;
     this.approachActive = false;
     this.zoneTime = 0;
@@ -86,6 +90,10 @@ export class GameSession {
     this.scanProgress = 0;
     this.scanTarget = null;
     this.scanHint = '';
+    this.scanTitle = '';
+    this.scanPhase = '';
+    this.scanPrompt = false;
+    this.scanFxTimer = 0;
     this.selectedTarget = null;
     this.approachActive = false;
     this.nearestDistance = 999;
@@ -181,6 +189,7 @@ export class GameSession {
   stop() {
     this.active = false;
     this.paused = false;
+    this.effects.setScanBeam(null, null, 0);
     this.hideWorld();
     this.hud.hide();
     this.audio.stopBeam();
@@ -194,6 +203,8 @@ export class GameSession {
       this.audio.stopBeam();
       this.weapons.ionActive = false;
       this.weapons.beamGroup.visible = false;
+      this.effects.setScanBeam(null, null, 0);
+      this.ship.scanning = false;
       this.audio.setEngine(0, false, false);
     } else {
       this.audio.setEngine(0.4, false, true);
@@ -265,20 +276,59 @@ export class GameSession {
     }
     if (target.sci) {
       const entry = SCIENCE.find((s) => s.id === target.scanId);
-      return { kind: 'SCIENZA', name: entry?.title || 'CORPO SCIENTIFICO', action: 'R · AVVICINA · E · SCANSIONA' };
+      const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
+      return {
+        kind: orbiting ? 'SCIENZA · IN ORBITA' : 'SCIENZA · PRIORITARIO',
+        name: entry?.title || 'CORPO SCIENTIFICO',
+        action: orbiting ? 'TIENI E · SCANSIONA' : 'R · AVVICINA E ORBITA',
+      };
     }
     if (target.big) {
-      return { kind: 'ROCCIA', name: 'ASTEROIDE MAGGIORE', action: 'R · ORBITA ASSISTITA' };
+      const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
+      return { kind: orbiting ? 'ROCCIA · IN ORBITA' : 'ROCCIA', name: 'ASTEROIDE MAGGIORE', action: orbiting ? 'R · LASCIA L\'ORBITA' : 'R · ORBITA ASSISTITA' };
     }
     return { kind: 'CONTATTO', name: 'DETRITO', action: 'T · CAMBIA CONTATTO' };
   }
 
+  /** Corpo scientifico non ancora analizzato più vicino, entro una portata. */
+  nearestScienceTarget(maxDistance = Infinity) {
+    let best = null;
+    let bestD = maxDistance;
+    for (const a of this.world.sciTargets) {
+      if (!a.alive || a.scanned) continue;
+      // Solo i corpi davanti alla nave: un bersaglio già superato non è
+      // raggiungibile dall'avvicinamento assistito.
+      if (a.mesh.position.z > this.ship.pos.z + 60) continue;
+      const d = a.mesh.position.distanceTo(this.ship.pos);
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    return best;
+  }
+
+  /**
+   * I corpi scientifici hanno priorità nel puntamento: appena uno entra
+   * nella portata dei sensori viene selezionato, così R porta subito in
+   * orbita senza dover ciclare i contatti.
+   */
+  updateSciencePriority() {
+    if (this.repairActive) return;
+    const nearest = this.nearestScienceTarget(680);
+    if (!nearest || this.selectedTarget === nearest) return;
+    const sel = this.selectedTarget;
+    const keep = sel && (sel.isStation || sel.type === 'drone' || (sel.sci && !sel.scanned));
+    if (keep) return;
+    this.setSelected(nearest);
+    const entry = SCIENCE.find((s) => s.id === nearest.scanId);
+    this.hud.toast(`BERSAGLIO PRIORITARIO · ${(entry?.title || 'CORPO SCIENTIFICO').toUpperCase()}`, 'good', 3);
+  }
+
   /** Contatti selezionabili dal radar e con T. */
   radarTargets() {
-    const list = [];
+    const byDistance = (a, b) => a.mesh.position.distanceTo(this.ship.pos) - b.mesh.position.distanceTo(this.ship.pos);
+    // Ordine di priorità: scienza, poi ostili, rocce maggiori e stazione.
+    const list = this.world.sciTargets.filter((a) => a.alive && !a.scanned).sort(byDistance);
     if (this.hazards.drone?.alive) list.push(this.hazards.drone);
-    list.push(...this.world.sciTargets.filter((a) => a.alive && !a.scanned));
-    list.push(...this.world.obstacles.filter((a) => a.alive && a.big && a.type !== 'drone'));
+    list.push(...this.world.obstacles.filter((a) => a.alive && a.big && a.type !== 'drone').sort(byDistance));
     const station = this.stationTarget();
     if (station) list.push(station);
     return list;
@@ -323,7 +373,7 @@ export class GameSession {
       this.hud.toast('NESSUN CONTATTO UTILE SUL RADAR', 'warn', 1.8);
       return;
     }
-    candidates.sort((a, b) => a.mesh.position.distanceTo(this.ship.pos) - b.mesh.position.distanceTo(this.ship.pos));
+    // L'ordine è già per priorità: la scienza viene prima di tutto.
     const idx = candidates.indexOf(this.selectedTarget);
     this.setSelected(candidates[(idx + 1) % candidates.length]);
   }
@@ -344,42 +394,52 @@ export class GameSession {
   }
 
   toggleApproach() {
-    let target = this.selectedTarget;
-    if (!target || target.alive === false || (target.sci && target.scanned)) {
-      const range = this.state.radarRange();
-      const nearest = this.world.sciTargets
-        .filter((a) => a.alive && !a.scanned)
-        .sort((a, b) => a.mesh.position.distanceTo(this.ship.pos) - b.mesh.position.distanceTo(this.ship.pos))[0];
-      if (nearest && nearest.mesh.position.distanceTo(this.ship.pos) < range * 1.8) {
-        target = nearest;
-        this.selectedTarget = nearest;
+    const station = this.stationTarget();
+    const stationDistance = station ? station.mesh.position.distanceTo(this.ship.pos) : Infinity;
+    const current = this.ship.approachTarget;
+
+    if (current) {
+      const sameTarget = !this.selectedTarget || this.selectedTarget === current;
+      if (sameTarget) {
+        this.ship.clearApproach();
+        this.approachActive = false;
+        this.hud.toast('AVVICINAMENTO ASSISTITO ANNULLATO', '', 2);
+        return;
       }
-    }
-    if (!target || target.alive === false) {
-      const station = this.stationTarget();
-      if (station && station.mesh.position.distanceTo(this.ship.pos) < 700) {
-        target = station;
-        this.selectedTarget = station;
-      }
-    }
-    if (!target) {
-      this.hud.toast('SELEZIONA UN CONTATTO SUL RADAR · CLIC O T · POI R', 'warn', 2.6);
-      return;
-    }
-    if (this.ship.approachTarget === target) {
       this.ship.clearApproach();
       this.approachActive = false;
-      this.hud.toast('AVVICINAMENTO ASSISTITO ANNULLATO', '', 2);
+    }
+
+    let target = null;
+    if (station && stationDistance < 260) {
+      // A portata di attracco la stazione ha la precedenza.
+      target = station;
+    } else {
+      // Priorità assoluta ai corpi scientifici: R porta in orbita il più
+      // vicino ancora da analizzare, anche se il radar puntava altro.
+      const nearestScience = this.nearestScienceTarget(Math.max(760, this.state.radarRange() * 2));
+      if (nearestScience) target = nearestScience;
+      else if (this.selectedTarget && this.selectedTarget.alive !== false && !(this.selectedTarget.sci && this.selectedTarget.scanned)) target = this.selectedTarget;
+      else if (station && stationDistance < 900) target = station;
+    }
+
+    if (!target) {
+      this.hud.toast('NESSUN CORPO SCIENTIFICO A PORTATA · CLIC O T SUL RADAR · POI R', 'warn', 2.8);
       return;
     }
+    this.selectedTarget = target;
     this.ship.setApproach(target);
     this.approachActive = true;
     if (target.isStation) {
       this.hud.toast('ATTRAZZO ASSISTITO · ALLINEAMENTO IN CORSO', 'good', 2.8);
       this.say('ORION', 'Attracco assistito attivo. Riduco la spinta, correggo l\'assetto e porto la nave in prossimità della stazione.', 4.5, 1);
+    } else if (target.sci) {
+      const entry = SCIENCE.find((s) => s.id === target.scanId);
+      this.hud.toast(`ORBITA ASSISTITA · ${(entry?.title || 'CORPO SCIENTIFICO').toUpperCase()}`, 'good', 3);
+      this.say('ORION', 'Corpo scientifico prioritario. Correggo la rotta, riduco la spinta e inserisco l\'orbita stabile. In orbita tieni premuto E per il raggio di scansione.', 5, 1);
     } else {
-      this.hud.toast('AVVICINAMENTO ASSISTITO · ORBITA A DISTANZA DI SCANSIONE', 'good', 2.8);
-      this.say('ORION', 'Avvicinamento assistito attivo. Correggo la rotta e, a distanza di sicurezza, mantengo l\'orbita per la scansione.', 4.5, 1);
+      this.hud.toast('AVVICINAMENTO ASSISTITO · ORBITA STABILE', 'good', 2.8);
+      this.say('ORION', 'Avvicinamento assistito attivo. Correggo la rotta e mantengo l\'orbita attorno al corpo.', 4.5, 1);
     }
   }
 
@@ -575,6 +635,7 @@ export class GameSession {
 
     this.anomalyIntensity = this.hazards.anomalyIntensity || 0;
     this.handleCollisions(dt);
+    this.updateSciencePriority();
     this.handleScan(dt);
     this.updateStory();
     this.updateMidCheckpoint();
@@ -705,6 +766,7 @@ export class GameSession {
     this.audio.stopBeam();
     this.audio.setEngine(0, false, false);
     this.hud.setWarning('SEGNALE PERSO');
+    this.effects.setScanBeam(null, null, 0);
     this.hud.setScan(false);
     this.hud.setTargetScreen(false);
     this.state.save();
@@ -736,22 +798,41 @@ export class GameSession {
     this.hud.bossBanner('MISSIONE SECONDARIA COMPLETATA', 2.8);
   }
 
+  /** Raggio verde dalla prua al corpo durante la scansione. */
+  setScanBeam(target, active, progress = 0) {
+    if (!active || !target?.mesh) {
+      this.effects.setScanBeam(null, null, 0);
+      return;
+    }
+    this.effects.setScanBeam(this.ship.noseWorld, target.mesh.position, 0.55 + progress * 0.45);
+  }
+
   handleScan(dt) {
     if (this.repairActive) {
       this.ship.scanning = false;
       this.scanHint = 'RIPARAZIONE IN CORSO';
       this.scanProgress = 0;
+      this.scanTarget = null;
+      this.scanTitle = '';
+      this.scanPhase = '';
+      this.scanPrompt = false;
+      this.setScanBeam(null, false);
       return;
     }
-    const nearest = this.world.scanTarget;
-    let target = this.selectedTarget && this.selectedTarget.sci ? this.selectedTarget : nearest;
+
+    let target = this.selectedTarget && this.selectedTarget.sci ? this.selectedTarget : null;
+    if (!target) target = this.nearestScienceTarget(170);
     if (target && (!target.alive || target.scanned)) target = null;
     this.scanTarget = target;
 
     if (!target) {
       this.ship.scanning = false;
       this.scanHint = '';
+      this.scanTitle = '';
+      this.scanPhase = '';
+      this.scanPrompt = false;
       this.scanProgress = Math.max(0, this.scanProgress - dt * 1.5);
+      this.setScanBeam(null, false);
       if (this.ship.approachTarget && (!this.ship.approachTarget.alive || this.ship.approachTarget.scanned)) {
         this.ship.clearApproach();
         this.approachActive = false;
@@ -759,61 +840,79 @@ export class GameSession {
       return;
     }
 
+    const entry = SCIENCE.find((s) => s.id === target.scanId);
+    this.scanTitle = entry?.title || 'CORPO SCIENTIFICO';
     const distance = target.mesh.position.distanceTo(this.ship.pos);
-    const approach = this.ship.approachTarget === target;
-    this.approachActive = approach;
-    const slow = approach || this.ship.speed < this.state.cruiseSpeed() * 1.16;
+    const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
+    const closeSlow = distance <= 96 && this.ship.speed < this.state.cruiseSpeed() * 1.12;
+    this.scanPrompt = distance <= 165;
+    this.approachActive = !!this.ship.approachTarget;
+    this.scanPhase = orbiting ? 'ORBITA STABILE' : closeSlow ? 'DISTANZA DI SCANSIONE' : 'FUORI ORBITA';
 
-    if (distance > 90) {
+    if (distance > 165) {
       this.ship.scanning = false;
       this.scanProgress = Math.max(0, this.scanProgress - dt * 0.7);
-      this.scanHint = approach
+      this.scanHint = this.ship.approachTarget === target
         ? `AVVICINAMENTO ASSISTITO · ${(distance / 100).toFixed(1)} KM`
-        : 'SELEZIONA CON T O CLIC SUL RADAR · AVVICINATI CON R';
-      this.hud.hint(approach ? 'Avvicinamento assistito in corso' : 'Corpo scientifico fuori portata: R per avvicinarti', 2);
+        : 'R · AVVICINAMENTO E ORBITA';
+      this.hud.hint(this.ship.approachTarget === target ? 'Avvicinamento assistito in corso: orbita in preparazione' : 'Corpo scientifico fuori portata: R per avvicinarti e orbitare', 2);
+      this.setScanBeam(null, false);
       return;
     }
 
-    if (!slow) {
+    if (!orbiting && !closeSlow) {
       const brakeKey = keyLabel(this.input.codesFor('brake')[0] || 'KeyZ');
       this.ship.scanning = false;
-      this.scanHint = `RALLENTA CON ${brakeKey} PER LA SCANSIONE`;
-      this.hud.hint(`Rallenta in modalità manovra (${brakeKey}) per avviare la scansione scientifica`, 2);
-      this.scanProgress = Math.max(0, this.scanProgress - dt);
+      this.scanProgress = Math.max(0, this.scanProgress - dt * 0.9);
+      this.scanHint = `R · ENTRA IN ORBITA · O RALLENTA CON ${brakeKey}`;
+      this.hud.hint('R avvia l\'avvicinamento assistito: in orbita la scansione è stabile e continua', 2);
+      this.setScanBeam(null, false);
       return;
     }
 
     if (!target.scanObjectiveNotified) {
       target.scanObjectiveNotified = true;
-      const entry = SCIENCE.find((s) => s.id === target.scanId);
-      this.say('BASE DI CONTROLLO', `Obiettivo scientifico a portata: ${entry?.title || 'corpo non catalogato'}. Mantenga la distanza e avvii la scansione.`, 6, 1);
+      this.say('BASE DI CONTROLLO', `Obiettivo scientifico a portata: ${this.scanTitle}. Mantenga l'orbita e avvii la scansione con E.`, 6, 1);
     }
 
-    const scanning = this.input.scanHeld;
+    const scanning = !!(this.input.scanHeld && !this.ship.energyLocked && !this.repairActive);
     this.ship.scanning = scanning;
+    this.scanPhase = scanning ? 'SCANSIONE ATTIVA' : orbiting ? 'ORBITA STABILE' : 'PRONTO ALLA SCANSIONE';
     this.scanHint = scanning
       ? `SCANSIONE IN CORSO · ${Math.round(this.scanProgress * 100)}%`
-      : `TIENI PREMUTO E PER SCANSIONARE · ${Math.round(this.scanProgress * 100)}%`;
-    this.hud.hint('Tieni premuto E per completare la scansione scientifica', 2);
+      : orbiting
+        ? `ORBITA STABILE · TIENI PREMUTO E · ${Math.round(this.scanProgress * 100)}%`
+        : `TIENI PREMUTO E PER SCANSIONARE · ${Math.round(this.scanProgress * 100)}%`;
+    this.hud.hint(orbiting ? 'Orbita stabile: tieni premuto E per completare l\'analisi scientifica' : 'Tieni premuto E per completare la scansione scientifica', 2);
+    this.setScanBeam(target, scanning, this.scanProgress);
 
     if (scanning) {
-      // aggancio magnetico: la nave resta ferma e precisa durante la scansione
-      this.ship.speed = Math.min(this.ship.speed, this.state.maneuverSpeed() * 0.35);
+      if (orbiting) this.ship.speed = Math.max(0, this.ship.speed - 60 * dt);
+      else this.ship.speed = Math.min(this.ship.speed, this.state.maneuverSpeed() * 0.35);
       this.scanProgress += dt / 2.6;
-      this.audio.setEngine(0.25, false, true);
+      this.audio.setEngine(0.2, false, true);
+      this.scanFxTimer = Math.max(0, this.scanFxTimer - dt);
+      if (this.scanFxTimer <= 0) {
+        this.scanFxTimer = 0.24;
+        const p = target.mesh.position.clone();
+        this.effects.sparks(p, 0x8dffc8, 4, 16);
+        this.effects.shockwave(p, 0.24, 0x55e6a5);
+      }
       if (this.scanProgress >= 1) {
         this.scanProgress = 0;
-        const entry = this.world.completeScan(target);
-        if (entry) {
-          const isNew = this.state.unlockScience(entry.id);
+        const scanned = this.world.completeScan(target);
+        if (scanned) {
+          const isNew = this.state.unlockScience(scanned.id);
           this.state.addResources({ crystals: 45, materials: 12, data: 3, samples: 1 });
           this.scans += 1;
           this.audio.sfx('scanDone');
-          this.hud.toast(`SCOPERTA: ${entry.title}`, 'good', 3.6);
+          this.hud.toast(`SCOPERTA: ${scanned.title}`, 'good', 3.6);
+          this.hud.toast('+45 CRISTALLI · +12 MATERIALI · +3 DATI · +1 CAMPIONE', 'good', 3.4);
           this.say('ORION', isNew
-            ? `Dati archiviati, comandante {name}. "${entry.title}" è ora nel database scientifico. ${entry.text}`
-            : `Nuova scansione completata. I dati confermano il record già presente, {name}.`, 8, 2);
-          this.hud.bossBanner('ANALISI COMPLETATA', 2.4);
+            ? `Analisi completata, comandante {name}. "${scanned.title}" è archiviata. ${scanned.text}`
+            : `Analisi completata. I dati confermano il record già presente, {name}.`, 8, 2);
+          this.hud.bossBanner('ANALISI SCIENTIFICA COMPLETATA', 2.6);
+          this.setScanBeam(null, false);
           this.ship.clearApproach();
           this.approachActive = false;
           this.selectedTarget = null;
@@ -821,6 +920,9 @@ export class GameSession {
         this.scanTarget = null;
         this.ship.scanning = false;
         this.scanHint = '';
+        this.scanTitle = '';
+        this.scanPhase = '';
+        this.scanPrompt = false;
       }
     } else {
       this.scanProgress = Math.max(0, this.scanProgress - dt * 0.9);
@@ -907,10 +1009,11 @@ export class GameSession {
   updateObjective() {
     if (this.repairActive) this.objective = 'Riparazione scafo in corso — nave vulnerabile, comandi bloccati';
     else if (this.hazards.salvage) this.objective = 'Raggiungi il beacon di recupero prima che si spenga';
-    else if (this.ship.approachTarget) this.objective = 'Avvicinamento assistito — raggiungi la distanza di scansione';
+    else if (this.ship.orbiting) this.objective = `Orbita stabile · ${this.scanTitle || 'corpo scientifico'} — tieni premuto E per scansionare`;
+    else if (this.ship.approachTarget) this.objective = 'Avvicinamento assistito — inserimento in orbita';
     else if (this.anomalyIntensity > 0.12) this.objective = 'Campo gravitazionale instabile — Q per stabilizzare';
     else if (this.world.station && this.world.station.position.distanceTo(this.ship.pos) < 620) this.objective = `${this.zone.checkpoint.name} — R per l'attracco assistito`;
-    else if (this.scanTarget) this.objective = 'Corpo scientifico rilevato — rallenta e scansiona';
+    else if (this.scanTarget) this.objective = 'Corpo scientifico prioritario — R per l\'orbita, poi E per scansionare';
     else if (this.world.scanTarget === null && this.ship.distance > this.zone.length * 0.15 && this.ship.distance < this.zone.length * 0.9) {
       this.objective = this.zone.objective;
     } else this.objective = this.zone.objective;
@@ -976,6 +1079,7 @@ export class GameSession {
     this.audio.stopBeam();
     this.weapons.ionActive = false;
     this.weapons.beamGroup.visible = false;
+    this.effects.setScanBeam(null, null, 0);
     this.hud.setScan(false);
 
     const integrity = this.ship.hull / 100;

@@ -21,6 +21,7 @@ export class HUD {
       'damage-state', 'sensor-panel', 'sensor-text', 'sensor-phase',
       'anomaly-panel', 'anomaly-bar', 'anomaly-val', 'anomaly-state',
       'tutorial-guide', 'tutorial-key', 'tutorial-text', 'tutorial-keys', 'scan-fill',
+      'scan-title', 'scan-hint', 'scan-phase', 'scan-pct',
       'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint',
       'repair-panel', 'rp-fill', 'rp-pct', 'rp-state', 'energy-lock',
     ];
@@ -311,15 +312,18 @@ export class HUD {
     this.el['reticle-label'].textContent = label;
   }
 
-  setScan(visible, progress = 0, hint = null) {
+  setScan(visible, progress = 0, hint = null, title = null, phase = null) {
     const p = this.el['scan-prompt'];
     if (!p) return;
     p.classList.toggle('hidden', !visible);
     if (visible) {
-      const b = p.querySelector('.scan-text span');
+      const b = this.el['scan-hint'];
       if (b) b.innerHTML = hint || `RALLENTA E TIENI PREMUTO <em>E</em> · ${Math.round(progress * 100)}%`;
+      if (this.el['scan-title']) this.el['scan-title'].textContent = title || 'OGGETTO SCIENTIFICO';
+      if (this.el['scan-phase']) this.el['scan-phase'].textContent = phase || '';
+      if (this.el['scan-pct']) this.el['scan-pct'].textContent = `${Math.round(progress * 100)}%`;
       const ring = p.querySelector('.scan-ring');
-      if (ring) ring.style.borderColor = progress > 0 ? `rgba(95,231,255,${0.4 + progress * 0.6})` : '';
+      if (ring) ring.style.borderColor = progress > 0 ? `rgba(85,230,165,${0.4 + progress * 0.6})` : '';
       if (this.el['scan-fill']) this.el['scan-fill'].style.width = `${Math.round(progress * 100)}%`;
     }
     this.scanVisible = visible;
@@ -381,19 +385,23 @@ export class HUD {
 
     e['hud-speed'].textContent = ship.speedDisplay;
     e['throttle-fill'].style.width = `${Math.min(100, (ship.speed / (st.maxSpeed() * st.boostPower())) * 100)}%`;
-    e['speed-state'].textContent = session.approachActive || ship.scanning
-      ? 'ESPLORAZIONE SCIENTIFICA'
-      : ship.boosting
-        ? 'EMERGENZA · IMPULSO'
-        : ship.mode === 'repair'
-          ? 'RIPARAZIONE'
-          : ship.energyLocked
-            ? 'ENERGIA IN RICARICA'
-            : ship.mode === 'maneuver'
-              ? 'MANOVRA'
-              : ship.mode === 'emergency'
-                ? 'EMERGENZA'
-                : 'CROCIERA';
+    e['speed-state'].textContent = ship.scanning
+      ? 'SCANSIONE SCIENTIFICA'
+      : ship.orbiting
+        ? 'ORBITA STABILE'
+        : session.approachActive
+          ? 'AVVICINAMENTO ASSISTITO'
+          : ship.boosting
+            ? 'EMERGENZA · IMPULSO'
+            : ship.mode === 'repair'
+              ? 'RIPARAZIONE'
+              : ship.energyLocked
+                ? 'ENERGIA IN RICARICA'
+                : ship.mode === 'maneuver'
+                  ? 'MANOVRA'
+                  : ship.mode === 'emergency'
+                    ? 'EMERGENZA'
+                    : 'CROCIERA';
 
     e['res-crystals'].textContent = st.data.resources.crystals;
     e['res-materials'].textContent = st.data.resources.materials;
@@ -416,8 +424,8 @@ export class HUD {
     }
 
     // prompt scansione
-    if (session.scanTarget && !session.scanTarget.scanned) {
-      this.setScan(true, session.scanProgress, session.scanHint);
+    if (session.scanTarget && !session.scanTarget.scanned && session.scanPrompt !== false) {
+      this.setScan(true, session.scanProgress, session.scanHint, session.scanTitle, session.scanPhase);
     } else {
       this.setScan(false);
     }
