@@ -167,7 +167,7 @@ export class MapView {
       const a = nodePos(data.zoneIdx);
       const b = nodePos(data.zoneIdx + 1);
       data.world.pois.forEach((poi) => {
-        if (poi.type === 'checkpoint') return;
+        if (poi.type === 'checkpoint' || poi.destroyed) return;
         const frac = Math.min(0.96, Math.max(0.04, Math.abs(poi.z) / data.world.length));
         const x = a.x + (b.x - a.x) * frac;
         const y = a.y + (b.y - a.y) * frac;

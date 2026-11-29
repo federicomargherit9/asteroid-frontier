@@ -270,7 +270,9 @@ export class Ship {
   applyCosmetics(cos) { this.model.userData.applyCosmetics?.(cos); }
 
   setApproach(target) {
-    const valid = target && !target.scanned && (target.isStation || target.alive !== false);
+    // Anche un corpo già analizzato resta orbitabile: T + R devono
+    // funzionare allo stesso modo su asteroidi, scienza, droni e stazione.
+    const valid = !!target && (target.isStation || target.alive !== false);
     this.approachTarget = valid ? target : null;
     this.approachDistance = this.approachTarget
       ? this.approachTarget.mesh.position.distanceTo(this.pos)
@@ -280,7 +282,7 @@ export class Ship {
     if (this.approachTarget && !this.approachTarget.isStation) {
       const p = this.approachTarget.mesh.position;
       this.orbitAngle = Math.atan2(this.pos.y - p.y, this.pos.x - p.x);
-      this.orbitRadius = Math.max(52, Math.hypot(this.pos.x - p.x, this.pos.y - p.y));
+      this.orbitRadius = Math.min(82, Math.max(48, Math.hypot(this.pos.x - p.x, this.pos.y - p.y)));
       this.orbitDir = (this.pos.x - p.x) >= 0 ? 1 : -1;
     }
     if (!this.approachTarget) this.mode = 'cruise';
@@ -299,7 +301,7 @@ export class Ship {
    * Il pilota può invertire il senso di rotazione con A/D; i propulsori
    * principali (SHIFT o impulso) interrompono l'orbita.
    */
-  enterOrbit(dt, body, ctrl = {}) {
+  enterOrbit(dt, body, ctrl = {}, limits = null) {
     const p = body.mesh.position;
     this.orbiting = true;
     this.mode = 'orbit';
@@ -307,7 +309,12 @@ export class Ship {
       this._orbitReady = true;
       this.orbitAngle = Math.atan2(this.pos.y - p.y, this.pos.x - p.x);
     }
-    const desiredRadius = Math.max(48, Math.min(82, (body.radius || 15) * 1.1 + 38));
+    // L'orbita resta dentro il corridoio navigabile: i corpi scientifici
+    // non devono spingere la nave fuori dai limiti della mappa.
+    const maxX = limits ? limits.halfW - Math.abs(p.x - limits.centerX) - 8 : 82;
+    const maxY = limits ? limits.halfH - Math.abs(p.y) - 8 : 82;
+    const maxRadius = Math.max(34, Math.min(82, maxX, maxY));
+    const desiredRadius = Math.max(34, Math.min(maxRadius, (body.radius || 15) * 1.1 + 38));
     this.orbitRadius += (desiredRadius - this.orbitRadius) * Math.min(1, dt * 1.6);
     this.orbitSpeed = 0.46 + this.state.level('maneuver') * 0.02;
     const steer = Number(ctrl.x) || 0;
@@ -316,7 +323,7 @@ export class Ship {
 
     const destX = p.x + Math.cos(this.orbitAngle) * this.orbitRadius;
     const destY = p.y + Math.sin(this.orbitAngle) * this.orbitRadius;
-    const destZ = p.z + 64;
+    const destZ = p.z + Math.max(46, Math.min(64, this.orbitRadius * 0.85));
     const prevX = this.pos.x;
     const prevY = this.pos.y;
     const k = Math.min(1, dt * 2.4);
@@ -369,7 +376,7 @@ export class Ship {
         approach = null;
       } else if (wantOrbit) {
         orbitActive = true;
-        this.enterOrbit(dt, approach, ctrl);
+        this.enterOrbit(dt, approach, ctrl, limits);
         maneuver = true;
         target = 0;
       } else {
@@ -401,7 +408,7 @@ export class Ship {
     this.mode = ctrl.repair ? 'repair' : orbitActive ? 'orbit' : maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
 
     this.boosting = false;
-    if (ctrl.boost && !this.energyLocked && !this.repairing && this.boostCharge > 1 && this.energy > 2 && !this.scanning) {
+    if (ctrl.boost && !this.energyLocked && !this.repairing && this.boostCharge > 1 && this.energy > 2) {
       this.boosting = true;
       this.mode = 'emergency';
       target = Math.max(target, st.maxSpeed() * st.boostPower());

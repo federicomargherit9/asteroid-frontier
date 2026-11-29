@@ -299,7 +299,7 @@ export class World {
     this.scanProgress = 0;
     this.checkpointFired = false;
     this.emitAccum = 0;
-    this.bolideTimer = 16 + Math.random() * 12;
+    this.bolideTimer = 18 + Math.random() * 14;
 
     this.spawnCursor = -this.startDistance - 320;
     this.destroyedCount = 0;
@@ -311,15 +311,15 @@ export class World {
     this.pois.push({ type: 'checkpoint', name: ZONES[zoneIdx].checkpoint.name, z: -this.length, discovered: true });
 
     // asteroidi scientifici: cinque corpi per settore, ciascuno con una
-    // scoperta diversa da analizzare. Le posizioni alternano quota e lato
-    // per non sovrapporsi al corridoio di volo obbligatorio.
+    // scoperta diversa da analizzare. Restano vicini all'asse del corridoio
+    // (e alla quota raggiungibile) così l'orbita non esce mai dalla mappa.
     const sciIds = ZONE_SCIENCE[zoneIdx] || ZONE_SCIENCE[0];
     const fracs = [0.16, 0.33, 0.5, 0.68, 0.86];
     fracs.forEach((frac, i) => {
       const sid = sciIds[i % sciIds.length];
       const z = -this.length * frac;
-      const x = this.centerX(z) + (i % 2 === 0 ? -58 : 66) + (i >= 3 ? (i % 2 === 0 ? -22 : 24) : 0);
-      const y = (i % 2 === 0 ? 24 : -28) + (i >= 3 ? 14 : 0);
+      const x = this.centerX(z) + (i % 2 === 0 ? -1 : 1) * (46 + (i % 3) * 7);
+      const y = (i % 2 === 0 ? 16 : -18) + (i >= 3 ? 4 : 0);
       const ast = this.spawnAsteroid({ x, y, z, radius: 16 + (i % 2) * 2.5, sci: true, scanId: sid });
       if (ast) {
         ast.health = 240;
@@ -426,7 +426,7 @@ export class World {
       const y = (Math.random() - 0.5) * 64 + (count > 1 ? (i % 2 ? 22 : -22) : 0);
       const radius = 4 + Math.random() * 5.5;
       const a = this.spawnAsteroid({
-        x, y, z, radius, bolide: true, damage: 20, health: 70,
+        x, y, z, radius, bolide: true, damage: 9, health: 60,
         spin: new THREE.Vector3(Math.random() * 2, Math.random() * 2, Math.random() * 2),
       });
       if (!a) continue;
@@ -535,8 +535,8 @@ export class World {
     if (ship.distance > 850) {
       this.bolideTimer = Math.max(0, this.bolideTimer - dt);
       if (this.bolideTimer <= 0 && this.obstacles.length < this.maxActive - 12) {
-        this.bolideTimer = 24 + Math.random() * 30;
-        const group = Math.random() < 0.38 ? 2 + Math.floor(Math.random() * 3) : 1;
+        this.bolideTimer = 34 + Math.random() * 30;
+        const group = Math.random() < 0.34 ? 2 + Math.floor(Math.random() * 2) : 1;
         const spawned = this.spawnBolide(ship, group);
         if (spawned) opts.onBolideSpawn?.(spawned);
       }
@@ -669,7 +669,10 @@ export class World {
     this.effects.impact(ast.mesh.position.clone(), 0x55e6a5);
     const entry = SCIENCE.find((s) => s.id === ast.scanId) || null;
     const poi = this.pois.find((p) => p.ast === ast);
-    if (poi) poi.discovered = true;
+    if (poi) {
+      poi.discovered = true;
+      poi.scanned = true;
+    }
     return entry;
   }
 
@@ -682,6 +685,10 @@ export class World {
     if (ast.sci) {
       const i = this.sciTargets.indexOf(ast);
       if (i >= 0) this.sciTargets.splice(i, 1);
+      // Anche il POI della mappa sparisce: non deve restare un contatto
+      // scientifico fantasma dopo che il corpo è stato distrutto.
+      const poi = this.pois.find((p) => p.ast === ast);
+      if (poi) poi.destroyed = true;
     }
   }
 

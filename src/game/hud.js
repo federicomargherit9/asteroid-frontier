@@ -51,7 +51,7 @@ export class HUD {
         const dist = Math.hypot(90 + dx - px, 90 + dy - py);
         if (dist < bestD) { bestD = dist; best = t; }
       }
-      if (best) session.setSelected(best);
+      if (best) session.setSelected(best, true);
       else session.selectRadarAt(nx, ny);
     });
     this.radarAngle = 0;
@@ -365,12 +365,16 @@ export class HUD {
       meaningEl.textContent = meaning || '';
       meaningEl.classList.toggle('hidden', !meaning);
     }
+    const orbiting = !!(session.ship.orbiting && session.ship.approachTarget?.scanned);
     this.el['sa-pct'].textContent = `${progress}%`;
     this.el['sa-state'].textContent = report
-      ? 'ANALISI COMPLETA · ORBITA MANTENUTA'
+      ? (orbiting ? 'ANALISI COMPLETA · ORBITA MANTENUTA' : 'ANALISI COMPLETA · R PER ORBITARE')
       : session.ship.scanning
         ? 'RAGGIO VERDE ATTIVO · RESTA IN ORBITA'
-        : 'ORBITA STABILE · TIENI PREMUTO E';
+        : session.ship.orbiting
+          ? 'ORBITA STABILE · TIENI PREMUTO E'
+          : 'AVVICINATI E TIENI PREMUTO E';
+    panel.classList.toggle('report', !!report);
   }
 
   update(dt, session) {
@@ -487,6 +491,7 @@ export class HUD {
       this.el['target-panel']?.classList.add('hidden');
     } else {
       this.el['target-panel']?.classList.remove('hidden');
+      this.el['target-panel']?.classList.add('locked');
       if (this.el['tp-kind']) this.el['tp-kind'].textContent = info.kind;
       if (this.el['tp-name']) this.el['tp-name'].textContent = info.name;
       if (this.el['tp-dist']) {
@@ -497,9 +502,10 @@ export class HUD {
       if (this.el['tp-hint']) this.el['tp-hint'].textContent = info.action;
     }
 
-    // danno, sensori e anomalia
+    // danno, sensori e anomalia (il drone conta solo se esiste ancora)
+    const droneContact = session.hazards.drone?.alive ? session.hazards.droneContact : null;
     this.setDamageState(ship.hitFlash > 0 ? ship.lastImpact?.tier : null, hullPct);
-    this.setSensorContact(session.hazards.droneContact);
+    this.setSensorContact(droneContact);
     this.setAnomaly(session.hazards.anomalyIntensity || 0, ship.stabilizing);
 
     // radar
@@ -512,7 +518,7 @@ export class HUD {
       warn = `RECUPERO: ${Math.ceil(session.hazards.salvageHud.time)}s`;
     } else if (session.hazards.inAnomaly) {
       warn = ship.stabilizing ? 'STABILIZZATORE ATTIVO · ENERGIA IN CALO' : 'CAMPO GRAVITAZIONALE INSTABILE · Q PER STABILIZZARE';
-    } else if (session.hazards.droneContact?.identified && session.hazards.droneContact.phase === 'pursuit' && session.hazards.droneContact.distance < 160) {
+    } else if (droneContact?.identified && droneContact.phase === 'pursuit' && droneContact.distance < 160) {
       warn = 'DRONE IN INSEGUIMENTO · MANOVRA EVASIVA';
     } else if (session.bolideNear) {
       const d = Math.round(session.bolideNear.mesh.position.distanceTo(ship.pos));
@@ -623,11 +629,12 @@ export class HUD {
     const selected = session.selectedTarget;
     session.world.obstacles.forEach((a) => {
       if (!a.alive) return;
+      // Un drone distrutto non deve restare sul radar come contatto fantasma.
+      if (a.type === 'drone' && a !== session.hazards.drone) return;
       const dist = a.mesh.position.distanceTo(ship.pos);
-      if (dist > range) {
-        plot(a.mesh.position.x, a.mesh.position.z, 'rgba(255,154,60,0.28)', 1.2, true);
-        return;
-      }
+      // Mostro solo contatti realmente presenti in portata (più l'eventuale
+      // bersaglio selezionato sul bordo): niente allarmi per corpi lontani.
+      if (dist > range && selected !== a) return;
       if (a.type === 'drone') plot(a.mesh.position.x, a.mesh.position.z, '#ff4d5e', 4, true);
       else if (a.type === 'bolide') {
         plot(a.mesh.position.x, a.mesh.position.z, '#ff8a3c', 3.4, true);
@@ -641,12 +648,19 @@ export class HUD {
         ctx.lineTo(bx - a.vel.x * k * 0.4, by - a.vel.z * k * 0.4);
         ctx.stroke();
       }
-      else if (a.sci) plot(a.mesh.position.x, a.mesh.position.z, '#55e6a5', 3.2, true);
+      // Un corpo già analizzato non è più un allarme scientifico: resta una
+      // roccia neutra, mentre i corpi ancora da studiare restano verdi.
+      else if (a.sci && !a.scanned) plot(a.mesh.position.x, a.mesh.position.z, '#55e6a5', 3.2, true);
       else if (a.big) plot(a.mesh.position.x, a.mesh.position.z, '#ff9a3c', 2.6, true);
-      else plot(a.mesh.position.x, a.mesh.position.z, 'rgba(215,236,255,0.85)', 1.4, true);
+      else plot(a.mesh.position.x, a.mesh.position.z, 'rgba(215,236,255,0.7)', 1.4, true);
       if (selected === a) {
-        const px = cx + (a.mesh.position.x - ship.pos.x) * k;
-        const py = cy + (a.mesh.position.z - ship.pos.z) * k;
+        let px = cx + (a.mesh.position.x - ship.pos.x) * k;
+        let py = cy + (a.mesh.position.z - ship.pos.z) * k;
+        const d = Math.hypot(px - cx, py - cy);
+        if (d > R) {
+          px = cx + ((px - cx) / d) * R;
+          py = cy + ((py - cy) / d) * R;
+        }
         ctx.strokeStyle = a.type === 'drone' ? '#ff4d5e' : '#5fe7ff';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
