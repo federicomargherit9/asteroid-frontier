@@ -852,8 +852,8 @@ body.touch-device .sc-touch { display: block; }
 .tbtn.target { grid-column: 1; grid-row: 4; border-color: rgba(255, 154, 60, 0.45); color: var(--orange); }
 .tbtn.repair { grid-column: 2; grid-row: 4; border-color: rgba(255, 154, 60, 0.55); color: #ffc08a; }
 .touch-buttons { grid-template-rows: repeat(4, 1fr); height: 202px; width: 206px; }
-body.touch-device .hud-systems, body.touch-device .hud-res { bottom: 232px; }
-body.touch-device .hud-speed { bottom: 234px; }
+body.touch-device .hud-systems, body.touch-device .hud-res { bottom: 226px; }
+body.touch-device .hud-speed { bottom: 228px; }
 
 @media (max-width: 1000px) {
   .manual-grid { grid-template-columns: 1fr; }
@@ -919,7 +919,7 @@ body.touch-device .hud-speed { bottom: 234px; }
   .speed-num { font-size: 17px; }
   /* Touch: l'analisi resta sopra le barre e si può scorrere; i sensori
      duplicati si nascondono per lasciare spazio ai comandi. */
-  body.touch-device #scan-analysis { max-height: 100px; }
+
   body.touch-device #sensor-panel, body.touch-device #anomaly-panel { display: none; }
   body.touch-device #warnings { width: 126px; max-width: 126px; }
   body.touch-device #toasts { top: 176px; }
@@ -952,6 +952,31 @@ body.touch-device .hud-speed { bottom: 234px; }
      avvisi, bersaglio e sensori. In orizzontale restano nella loro sede. */
   .hud-quick { top: auto; bottom: 190px; left: 6px; right: auto; transform: none; flex-direction: row; gap: 3px; }
   .qbtn { padding: 4px 5px; font-size: 6.5px; white-space: nowrap; }
+}
+
+@media (max-width: 700px) and (min-height: 560px) {
+  /* Su portrait l'analisi si adatta allo spazio sopra le barre e scorre;
+     il bersaglio sale quando lo schermo è più basso. */
+  body.touch-device #scan-analysis { max-height: clamp(24px, calc(100vh - 529px), 100px); max-height: clamp(24px, calc(100dvh - 529px), 100px); padding: 5px 7px; animation: fadeIn 0.2s ease; }
+  body.touch-device #target-panel { top: clamp(214px, calc(100vh - 386px), 232px); top: clamp(214px, calc(100dvh - 386px), 232px); }
+  /* La comms diventa una striscia compatta in alto: non copre joystick,
+     pulsanti touch, barre o pannello di analisi. */
+  body.touch-device #comms {
+    top: 4px;
+    bottom: auto;
+    left: 6px;
+    right: 6px;
+    width: auto;
+    max-width: none;
+    transform: none;
+    gap: 5px;
+    padding: 4px 7px;
+    z-index: 12;
+    animation: fadeIn 0.2s ease;
+  }
+  body.touch-device .comms-wave { display: none; }
+  body.touch-device #comms-from { font-size: 6.5px; letter-spacing: 0.16em; }
+  body.touch-device #comms-text { font-size: 8px; line-height: 1.25; margin-top: 1px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
