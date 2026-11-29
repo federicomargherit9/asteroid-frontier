@@ -562,6 +562,7 @@ body.touch-device .hud-speed {
 }
 body.touch-device .hud-quick {
   top: 148px;
+  bottom: auto;
   left: auto;
   right: 8px;
   transform: none;
@@ -944,6 +945,13 @@ body.touch-device .hud-speed { bottom: 234px; }
   #target-panel { top: 156px; bottom: auto; right: 6px; width: 160px; padding: 4px 6px; }
   #sensor-panel, #anomaly-panel { display: none; }
   #boss-banner { top: 6px; left: 50%; right: auto; transform: translateX(-50%); width: min(360px, 60vw); }
+}
+
+@media (max-width: 700px) and (min-height: 600px) {
+  /* Su portrait i comandi rapidi stanno sotto l'analisi, non sopra
+     avvisi, bersaglio e sensori. In orizzontale restano nella loro sede. */
+  .hud-quick { top: auto; bottom: 190px; left: 6px; right: auto; transform: none; flex-direction: row; gap: 3px; }
+  .qbtn { padding: 4px 5px; font-size: 6.5px; white-space: nowrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
