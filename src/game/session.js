@@ -3,6 +3,7 @@
    ========================================================= */
 import * as THREE from 'three';
 import { ZONES, fmt, RESOURCE_NAMES, LOGS, SCIENCE } from '../core/story.js';
+import { pickNarrativeEvent, narrativeSnapshot } from '../core/narrative.js';
 import { keyLabel } from '../core/bindings.js';
 import { Effects } from './effects.js';
 import { World } from './world.js';
@@ -51,6 +52,7 @@ export class GameSession {
     this.selectedTarget = null;
     this.selectionLock = 0;
     this.approachActive = false;
+    this.recoveryTarget = null;
     this.zoneTime = 0;
     this.avoided = 0;
     this.scans = 0;
@@ -112,6 +114,7 @@ export class GameSession {
     this.selectedTarget = null;
     this.selectionLock = 0;
     this.approachActive = false;
+    this.recoveryTarget = null;
     this.nearestDistance = 999;
     this.firedIntro = new Set();
     this.ambientFired = new Set();
@@ -129,6 +132,7 @@ export class GameSession {
     this.objective = this.zone.objective;
     this.nextCheckpointName = this.zone.checkpoint.name;
     this.lastZone = false;
+    this.narrativeEvent = pickNarrativeEvent(idx, narrativeSnapshot(this.state));
 
     this.engine.setZone(idx, false);
     this.engine.menuGroup.visible = false;
@@ -315,12 +319,16 @@ export class GameSession {
           action: orbiting ? 'R · LASCIA L\'ORBITA' : 'R · ORBITA ASSISTITA',
         };
       }
+      const behind = target.mesh.position.z > this.ship.pos.z + 40;
+      const needsRecovery = behind && target.mesh.position.distanceTo(this.ship.pos) > 130;
       return {
-        kind: orbiting ? 'SCIENZA · IN ORBITA' : 'SCIENZA · PRIORITARIO',
+        kind: orbiting ? 'SCIENZA · IN ORBITA' : needsRecovery ? 'SCIENZA · CORPO SUPERATO' : 'SCIENZA · PRIORITARIO',
         name: entry?.title || 'CORPO SCIENTIFICO',
         action: orbiting
           ? `E · SCANSIONE ${Math.round(this.scanProgress * 100)}% · R PER USCIRE`
-          : 'R · AVVICINA E ORBITA · E SCANSIONA',
+          : needsRecovery
+            ? 'R · MANOVRA DI RECUPERO'
+            : 'R · AVVICINA E ORBITA · E SCANSIONA',
       };
     }
     return {
@@ -331,14 +339,14 @@ export class GameSession {
   }
 
   /** Corpo scientifico non ancora analizzato più vicino, entro una portata. */
-  nearestScienceTarget(maxDistance = Infinity) {
+  nearestScienceTarget(maxDistance = Infinity, includeBehind = false) {
     let best = null;
     let bestD = maxDistance;
     for (const a of this.world.sciTargets) {
       if (!a.alive || a.scanned) continue;
-      // Solo i corpi davanti alla nave: un bersaglio già superato non è
-      // raggiungibile dall'avvicinamento assistito.
-      if (a.mesh.position.z > this.ship.pos.z + 60) continue;
+      // Normalmente scelgo solo ciò che è davanti alla nave. La manovra di
+      // recupero può però considerare anche i corpi già superati.
+      if (!includeBehind && a.mesh.position.z > this.ship.pos.z + 60) continue;
       const d = a.mesh.position.distanceTo(this.ship.pos);
       if (d < bestD) { bestD = d; best = a; }
     }
@@ -466,6 +474,7 @@ export class GameSession {
   }
 
   toggleApproach() {
+    if (this.recoveryTarget) return;
     const current = this.ship.approachTarget;
     // R è sempre il comando di uscita: chiude attracco, avvicinamento o
     // orbita in corso, qualunque sia il bersaglio selezionato con T.
@@ -480,6 +489,8 @@ export class GameSession {
 
     let target = this.selectedTarget && this.selectedTarget.alive !== false ? this.selectedTarget : null;
     if (!target) target = this.nearestScienceTarget(Math.max(760, this.state.radarRange() * 2));
+    // Ultima risorsa: un corpo scientifico superato, ma ancora recuperabile.
+    if (!target) target = this.nearestScienceTarget(Math.max(1500, this.state.radarRange() * 4), true);
     const station = this.stationTarget();
     if (!target && station && station.mesh.position.distanceTo(this.ship.pos) < 260) target = station;
 
@@ -487,8 +498,18 @@ export class GameSession {
       this.hud.toast('T · AGGANCIA UN CORPO SUL RADAR · POI R', 'warn', 2.8);
       return;
     }
+    if (target.sci && !target.scanned
+      && target.mesh.position.z > this.ship.pos.z + 40
+      && target.mesh.position.distanceTo(this.ship.pos) > 130) {
+      this.beginScienceRecovery(target);
+      return;
+    }
     this.ship.setApproach(target);
     this.approachActive = true;
+    if (target.sci) {
+      const entry = SCIENCE.find((s) => s.id === target.scanId);
+      this.state.noteOrbit(target.scanId, entry?.title || target.name || 'CORPO SCIENTIFICO', this.zoneIdx);
+    }
     if (target.isStation) {
       this.hud.toast('ATTRAZZO ASSISTITO · ALLINEAMENTO IN CORSO', 'good', 2.8);
       this.say('ORION', 'Attracco assistito attivo. Riduco la spinta, correggo l\'assetto e porto la nave in prossimità della stazione.', 4.5, 1);
@@ -503,6 +524,65 @@ export class GameSession {
       this.hud.toast('AVVICINAMENTO ASSISTITO · ORBITA STABILE', 'good', 2.8);
       this.say('ORION', 'Avvicinamento assistito attivo. Correggo la rotta e mantengo l\'orbita attorno al corpo.', 4.5, 1);
     }
+  }
+
+  /**
+   * Un corpo scientifico superato non è perduto: Orion esegue una breve
+   * manovra assistita e riporta la nave 420 unità dietro al corpo, da dove
+   * l'avvicinamento e l'orbita tornano possibili.
+   */
+  beginScienceRecovery(target) {
+    if (!target?.sci || !target.alive || target.scanned || this.recoveryTarget) return;
+    const entry = SCIENCE.find((s) => s.id === target.scanId);
+    const title = entry?.title || 'CORPO SCIENTIFICO';
+    this.recoveryTarget = target;
+    this.ship.clearApproach();
+    this.approachActive = false;
+    this.ship.scanning = false;
+    this.ship.vx = 0;
+    this.ship.vy = 0;
+    this.ship.speed = Math.min(this.ship.speed, this.state.cruiseSpeed() * 0.5);
+    this.ship.invuln = Math.max(this.ship.invuln, 3);
+    this.hud.showManeuver('MANOVRA DI RECUPERO', `${title} · rientro in avvicinamento`);
+    this.say('ORION', 'Corpo scientifico superato. Eseguo una manovra di recupero e riporto la nave in avvicinamento. Resti in attesa, comandante.', 6, 2);
+    this.audio.sfx('ui');
+    window.setTimeout(() => {
+      const aborted = !this.active || this.paused || this.dead || this.checkpointActive || !target.alive || target.scanned;
+      if (aborted) {
+        this.recoveryTarget = null;
+        this.hud.hideManeuver();
+        return;
+      }
+      const p = target.mesh.position;
+      this.ship.pos.set(p.x, p.y, p.z + 420);
+      this.ship.model.position.copy(this.ship.pos);
+      this.ship.vx = 0;
+      this.ship.vy = 0;
+      this.ship.speed = this.state.cruiseSpeed() * 0.45;
+      this.setSelected(target, true);
+      this.state.noteOrbit(target.scanId, title, this.zoneIdx);
+      this.ship.setApproach(target);
+      this.approachActive = true;
+      this.snapCamera();
+      this.recoveryTarget = null;
+      this.hud.bossBanner('RECUPERO COMPLETATO', 2.2);
+      this.hud.toast('ROTTA DI RECUPERO · AVVICINAMENTO IN CORSO', 'good', 3.2);
+      this.say('ORION', 'Manovra completata. Il corpo è di nuovo davanti alla nave: mantenga l\'avvicinamento e analizzi con E.', 6, 1);
+      window.setTimeout(() => this.hud.hideManeuver(), 420);
+    }, 850);
+  }
+
+  /** Il corpo è passato: Orion propone esplicitamente il recupero. */
+  onSciencePassed(ast) {
+    if (!ast || ast.scanned || ast.sciPassedNotified) return;
+    ast.sciPassedNotified = true;
+    const entry = SCIENCE.find((s) => s.id === ast.scanId);
+    const title = entry?.title || 'CORPO SCIENTIFICO';
+    const poi = this.world.pois.find((p) => p.ast === ast);
+    if (poi) poi.discovered = true;
+    this.hud.toast(`CORPO SCIENTIFICO SUPERATO · ${title.toUpperCase()}`, 'warn', 4.4);
+    this.say('ORION', 'Corpo scientifico superato, comandante. Posso riportarla in avvicinamento: lo selezioni con T e prema R per la manovra di recupero.', 8, 1);
+    if (!this.selectedTarget || this.selectedTarget.alive === false) this.setSelected(ast);
   }
 
   toggleCockpit() {
@@ -677,6 +757,7 @@ export class GameSession {
     this.world.update(dt, this.ship, {
       onPickup: (type, pos) => this.onPickup(type, pos),
       onWreck: (w) => this.onWreck(w),
+      onSciencePassed: (ast) => this.onSciencePassed(ast),
       onCheckpoint: () => this.reachCheckpoint(),
       onAvoid: () => { this.avoided += 1; this.state.data.stats.avoided += 1; },
       onBolideSpawn: (count) => this.onBolideSpawn(count),
@@ -728,6 +809,7 @@ export class GameSession {
     if (!this.updateDronePriority()) this.updateSciencePriority();
     this.handleScan(dt);
     this.updateStory();
+    this.updateNarrativeEvents();
     this.updateMidCheckpoint();
     this.updateDroneTracking();
     this.updateTutorial();
@@ -791,6 +873,7 @@ export class GameSession {
         if (result) this.interruptRepair();
         this.hud.damageFlash(tier);
         this.state.data.stats.collisions += 1;
+        if (result) this.state.noteDamage(result.hullDamage, this.ship.hull);
         this.nearestDistance = Math.max(0, surface);
 
         if (result) {
@@ -829,6 +912,7 @@ export class GameSession {
     this.interruptRepair();
     this.hud.damageFlash(result.tier || 'medium');
     this.state.data.stats.collisions += 1;
+    this.state.noteDamage(result.hullDamage, this.ship.hull);
     this.hud.toast(`DANNO ${result.tier === 'heavy' ? 'GRAVE' : 'DA IMPATTO'} · -${Math.round(result.hullDamage || 0)} INTEGRITÀ`, 'warn', 2.2);
     if (result.destroyed) this.die();
   }
@@ -942,17 +1026,24 @@ export class GameSession {
     const distance = target.mesh.position.distanceTo(this.ship.pos);
     const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
     const closeSlow = distance <= 96 && this.ship.speed < this.state.cruiseSpeed() * 1.12;
+    const behind = target.mesh.position.z > this.ship.pos.z + 40;
     this.scanPrompt = distance <= 165;
     this.approachActive = !!this.ship.approachTarget;
-    this.scanPhase = orbiting ? 'ORBITA STABILE' : closeSlow ? 'DISTANZA DI SCANSIONE' : 'FUORI ORBITA';
+    this.scanPhase = orbiting ? 'ORBITA STABILE' : closeSlow ? 'DISTANZA DI SCANSIONE' : behind ? 'CORPO SUPERATO' : 'FUORI ORBITA';
 
     if (distance > 165) {
       this.ship.scanning = false;
       this.scanProgress = Math.max(0, this.scanProgress - dt * 0.7);
       this.scanHint = this.ship.approachTarget === target
         ? `AVVICINAMENTO ASSISTITO · ${(distance / 100).toFixed(1)} KM`
-        : 'R · AVVICINAMENTO E ORBITA';
-      this.hud.hint(this.ship.approachTarget === target ? 'Avvicinamento assistito in corso: orbita in preparazione' : 'Corpo scientifico fuori portata: R per avvicinarti e orbitare', 2);
+        : behind
+          ? 'R · MANOVRA DI RECUPERO'
+          : 'R · AVVICINAMENTO E ORBITA';
+      this.hud.hint(this.ship.approachTarget === target
+        ? 'Avvicinamento assistito in corso: orbita in preparazione'
+        : behind
+          ? 'Corpo scientifico superato: R esegue la manovra di recupero'
+          : 'Corpo scientifico fuori portata: R per avvicinarti e orbitare', 2);
       this.setScanBeam(null, false);
       return;
     }
@@ -1084,6 +1175,36 @@ export class GameSession {
     if (this.zone.midpoint) this.say('BASE DI CONTROLLO', this.zone.midpoint.text, 7, 1);
   }
 
+  /** Un evento narrativo per settore, in un momento significativo del volo. */
+  updateNarrativeEvents() {
+    const ev = this.narrativeEvent;
+    if (!ev) return;
+    if (this.ship.distance / this.zone.length < ev.at) return;
+    this.fireNarrativeEvent();
+  }
+
+  fireNarrativeEvent() {
+    const ev = this.narrativeEvent;
+    this.narrativeEvent = null;
+    if (!ev || this.state.hasEvent(ev.id)) return;
+    this.state.markEventSeen(ev.id);
+    if (ev.fragment) this.state.addFragment({ ...ev.fragment, zone: this.zone.name });
+    this.state.addDiary({
+      kind: 'event',
+      title: ev.banner,
+      text: ev.line || 'Evento narrativo registrato durante l\'esplorazione.',
+      zone: this.zone.name,
+    });
+    this.hud.bossBanner(ev.banner, 3.2);
+    this.say('ORION', ev.line, 7, 2);
+    this.audio.sfx('comms');
+    if (ev.lineAfter) {
+      window.setTimeout(() => {
+        if (this.active && !this.dead && !this.paused) this.say('ORION', ev.lineAfter, 5, 1);
+      }, 7200);
+    }
+  }
+
   updateDroneTracking() {
     const contact = this.hazards.droneContact;
     if (!contact || !contact.identified) {
@@ -1138,6 +1259,7 @@ export class GameSession {
     }
     else if (this.anomalyIntensity > 0.12) this.objective = 'Campo gravitazionale instabile — Q per stabilizzare';
     else if (this.world.station && this.world.station.position.distanceTo(this.ship.pos) < 620) this.objective = `${this.zone.checkpoint.name} — R per l'attracco assistito`;
+    else if (this.scanTarget && this.scanTarget.mesh.position.z > this.ship.pos.z + 40 && this.scanTarget.mesh.position.distanceTo(this.ship.pos) > 130) this.objective = 'Corpo scientifico superato — R per la manovra di recupero';
     else if (this.scanTarget) this.objective = 'Corpo scientifico prioritario — R per l\'orbita, poi E per scansionare';
     else if (this.world.scanTarget === null && this.ship.distance > this.zone.length * 0.15 && this.ship.distance < this.zone.length * 0.9) {
       this.objective = this.zone.objective;
@@ -1167,6 +1289,7 @@ export class GameSession {
         this.hud.toast('TEMPESTA SUPERATA', 'good', 2);
         break;
       case 'anomaly-enter':
+        this.state.noteAnomaly(this.zoneIdx);
         this.hud.toast('CAMPO GRAVITAZIONALE — CONTROLLI INSTABILI', 'danger', 2.6);
         this.say('BASE DI CONTROLLO', 'Comandante, è entrata in un campo gravitazionale instabile. La traiettoria devia: tenga premuto Q per stabilizzare la nave.', 6, 3);
         break;
@@ -1177,6 +1300,10 @@ export class GameSession {
         this.say('ORION', 'Comandante {name}, unità non identificata in avvicinamento. Non risponde ai protocolli. Sto analizzando la firma per identificarla.', 6, 2);
         break;
       case 'drone-identified':
+        this.state.noteDrone(this.zoneIdx);
+        // La firma del drone è una scoperta scientifica: senza questo
+        // sblocco la voce "Drone sentinella" resterebbe fuori portata.
+        this.state.unlockScience('drone', { diary: false });
         this.say('ORION', 'Drone sentinella identificato. Firma nota, ma senza insegne. Bersaglio prioritario: F cannone ionico, G carica nucleare. T per cambiare contatto.', 6, 2);
         this.hud.bossBanner('DRONE IDENTIFICATO', 2.6);
         break;
@@ -1195,6 +1322,12 @@ export class GameSession {
         break;
       case 'salvage-success':
         this.state.addResources({ crystals: 90, materials: 35, data: 6, samples: 3 });
+        this.state.addDiary({
+          kind: 'event',
+          title: 'Beacon di recupero raggiunto',
+          text: 'Risorse recuperate dal beacon di soccorso prima dello spegnimento.',
+          zone: this.zone.name,
+        });
         this.hud.toast('RECUPERO COMPLETATO · +90 CRISTALLI', 'good', 3.4);
         this.hud.bossBanner('MISSIONE SECONDARIA COMPLETATA', 2.8);
         this.say('BASE DI CONTROLLO', 'Recupero completato. Le risorse sono a bordo, comandante. Ottimo lavoro.', 4.5, 1);

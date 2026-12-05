@@ -6,7 +6,8 @@ export const TOTAL_CHECKPOINTS = 6;
 
 /** Replaces the pilot nickname token in any narrative string. */
 export function fmt(text, name = 'COMANDANTE') {
-  return String(text).replace(/\{name\}/g, name);
+  const clean = String(name || '').trim() || 'COMANDANTE';
+  return String(text).replace(/\{name\}/g, clean).replace(/\{nickname\}/g, clean);
 }
 
 export const ZONES = [
@@ -68,7 +69,7 @@ export const ZONES = [
     intro: [
       { at: 0.02, speaker: 'BASE DI CONTROLLO', text: '{name}, il prossimo checkpoint è a circa 60 chilometri. I nostri sensori rilevano una concentrazione anomala di asteroidi.' },
       { at: 0.14, speaker: 'ORION', text: 'Rilevo rocce di massa elevata. Il cannone ionizzante (F) può aprirsi un varco, ma consuma energia. Il reattore si ricarica lentamente.' },
-      { at: 0.4, speaker: 'BASE DI CONTROLLO', text: 'Abbiamo perso il contatto con la sonda Lyra nel 2098, da queste parti. Se trova qualcosa, {name}, lo registri.' },
+      { at: 0.4, speaker: 'BASE DI CONTROLLO', text: 'Abbiamo lanciato la sonda Lyra nel 2098 e abbiamo perso le sue trasmissioni nel 2104, da queste parti. Se trova qualcosa, {name}, lo registri.' },
       { at: 0.7, speaker: 'ORION', text: 'Checkpoint Alpha a 18 chilometri. Sensori al massimo.' },
     ],
   },
@@ -263,7 +264,7 @@ export const TUTORIAL = [
   { key: 'move', text: 'A / D — manovra laterale · W / S — salita e discesa' },
   { key: 'throttle', text: 'SHIFT — accelera · Z / B — rallenta · SPAZIO — impulso' },
   { key: 'boost', text: 'L\'impulso consuma energia. Si ricarica con i cristalli e nel tempo.' },
-  { key: 'scan', text: 'Avvicinati a un asteroide scientifico, rallenta e tieni premuto E' },
+  { key: 'scan', text: 'Avvicinati a un asteroide scientifico, rallenta e tieni premuto E. Se lo superi, R esegue la manovra di recupero' },
   { key: 'ion', text: 'F — cannone ionizzante · G — carica nucleare (munizioni limitate)' },
   { key: 'shield', text: 'X — scudo di emergenza · C — visuale cockpit · M — mappa' },
 ];
@@ -401,7 +402,7 @@ export const CONTROLS_PC = [
   ['F', 'cannone ionizzante'],
   ['G', 'carica nucleare'],
   ['X', 'scudo di emergenza'],
-  ['E', 'scansione scientifica (tieni premuto)'],
+  ['E', 'scansione scientifica (tieni premuto) · R recupera un corpo superato'],
   ['H', 'riparazione scafo (manuale, energia 100%, risorse)'],
   ['C', 'visualizza cockpit'],
   ['M', 'mappa missione'],

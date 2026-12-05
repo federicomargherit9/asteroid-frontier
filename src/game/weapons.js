@@ -69,6 +69,9 @@ export class Weapons {
     let bestScore = Infinity;
     for (const a of this.world.obstacles) {
       if (!a.alive) continue;
+      // I corpi scientifici non ancora analizzati sono bersagli di orbita,
+      // non di fuoco: un colpo accidentale non deve cancellare una scoperta.
+      if (a.sci && !a.scanned) continue;
       const isDrone = a.type === 'drone';
       // Un drone è la minaccia immediata: portata leggermente maggiore e
       // cono di aggancio più ampio, così è davvero abbattibile.

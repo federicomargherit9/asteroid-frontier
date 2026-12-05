@@ -252,6 +252,7 @@ export class Cinematics {
   startEnding(nickname, onDone, opts = {}) {
     this.nickname = nickname;
     this.deepTruth = !!opts.deep;
+    this.extraBeats = Array.isArray(opts.extraBeats) ? opts.extraBeats : [];
     this.mode = 'ending';
     this.onDone = onDone;
     this.active = true;
@@ -296,6 +297,7 @@ export class Cinematics {
       b(ENDING.story[1], 'orbit', 4.6),
       s('ORION', '"Non siamo i primi. Ma potremmo essere i primi a scegliere."', 'close', 5.2),
       b(ENDING.story[3], 'jupiter', 5.2),
+      ...this.extraBeats.map((beat) => s(beat.speaker || 'ORION', beat.text, 'close', 6.2)),
       b(ENDING.finale[0], 'structure', 4.6),
       b(ENDING.finale[1], 'last', 4.4),
     );

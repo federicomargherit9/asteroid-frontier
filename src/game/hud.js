@@ -25,6 +25,7 @@ export class HUD {
       'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint',
       'repair-panel', 'rp-fill', 'rp-pct', 'rp-state', 'energy-lock',
       'scan-analysis', 'sa-kind', 'sa-title', 'sa-pct', 'sa-findings', 'sa-meaning', 'sa-state',
+      'maneuver-overlay', 'maneuver-sub',
     ];
     ids.forEach((id) => { this.el[id] = document.getElementById(id); });
     this.radarCtx = this.el.radar?.getContext('2d') || null;
@@ -89,6 +90,20 @@ export class HUD {
     this.el['scan-analysis']?.classList.add('hidden');
     this.el.warnings.textContent = '';
     this.el['hud-hint'].textContent = '';
+    this.hideManeuver();
+  }
+
+  showManeuver(title, subtitle = '') {
+    const el = this.el['maneuver-overlay'];
+    if (!el) return;
+    const heading = el.querySelector('.maneuver-title');
+    if (heading) heading.textContent = title || 'MANOVRA DI RECUPERO';
+    if (this.el['maneuver-sub']) this.el['maneuver-sub'].textContent = subtitle;
+    el.classList.add('show');
+  }
+
+  hideManeuver() {
+    this.el['maneuver-overlay']?.classList.remove('show');
   }
 
   reset() {
@@ -107,6 +122,7 @@ export class HUD {
     this.el['scan-prompt']?.classList.add('hidden');
     this.el['scan-analysis']?.classList.add('hidden');
     this.el['boss-banner']?.classList.add('hidden');
+    this.hideManeuver();
     this._scanAnalysisSig = null;
     this.setCockpit(false, null);
     this.el.vignette?.classList.remove('hit', 'boost', 'damage-light', 'damage-medium', 'damage-heavy');

@@ -5,6 +5,10 @@ import './styles.css';
 import { Engine } from './game/engine.js';
 import { gameState } from './core/state.js';
 import { ZONES, fmt, SCIENCE, LOGS, TOTAL_CHECKPOINTS } from './core/story.js';
+import {
+  narrativeSnapshot, chapterForZone, CHAPTER_TITLES, recordingMeta, linkedRecordings,
+  briefingTranscript, finaleVariants,
+} from './core/narrative.js';
 import { input } from './core/input.js';
 import { BINDING_ACTIONS, KEYBOARD_ROWS, DEFAULT_BINDINGS, cloneBindings, keyLabel } from './core/bindings.js';
 import { AudioEngine } from './core/audio.js';
@@ -14,6 +18,8 @@ import { Hangar } from './ui/hangar.js';
 import { MapView } from './ui/map.js';
 import { Cinematics } from './ui/cinematics.js';
 import { FlightSimulator } from './ui/simulator.js';
+import { OrionBriefing } from './ui/orion.js';
+import { CommandCenter } from './ui/commandCenter.js';
 
 /* ---------------- istanze ---------------- */
 const engine = new Engine(document.getElementById('scene'));
@@ -28,12 +34,20 @@ const session = new GameSession({
   callbacks: {
     onCheckpoint: (payload) => showCheckpoint(payload),
     onDeath: (summary) => showGameOver(summary),
-    onComplete: (payload) => playEndingSequence(payload),
+    onComplete: (payload) => handleMissionComplete(payload),
   },
 });
 const hangar = new Hangar(gameState, handleHangarChange);
 const mapView = new MapView();
 const cinematics = new Cinematics(engine);
+const briefing = new OrionBriefing(engine);
+const command = new CommandCenter({
+  state: gameState,
+  audio,
+  onOpenMap: () => openMap('command'),
+  onReplayBriefing: (chapter) => replayChapterBriefing(chapter),
+  onClose: () => closeCommandCenter(),
+});
 const simulator = new FlightSimulator(document.getElementById('sim-canvas'), {
   getBindings: () => bindings(),
   getProgress: () => gameState.trainingTried(),
@@ -47,6 +61,8 @@ let hangarReturn = 'menu';
 let mapReturn = 'playing';
 let archiveReturn = 'menu';
 let archiveTab = 'science';
+let commandReturn = 'pause';
+let lastCheckpointPayload = null;
 let settingsReturn = 'menu';
 let manualReturn = 'menu';
 let manualPreLaunch = false;
@@ -302,6 +318,8 @@ function showMenu() {
   bindingCapture = null;
   input.enabled = true;
   manualPreLaunch = false;
+  briefing.cancel();
+  command.close();
   if (session.active) session.stop();
   session.hideWorld();
   hud.hide();
@@ -391,6 +409,15 @@ function launchMission(raw = gameState.nickname) {
 
 function continueMission() {
   if (!gameState.hasProgress) { newMission(); return; }
+  const completed = Math.min(6, gameState.data.checkpoint);
+  if (completed === 6 && !gameState.hasBriefing(6)) {
+    playChapterBriefing(6, () => playEndingSequence(null));
+    return;
+  }
+  if (completed > 0 && !gameState.hasBriefing(completed)) {
+    playChapterBriefing(completed, () => startZone(gameState.resumeZone()));
+    return;
+  }
   startZone(gameState.resumeZone());
 }
 
@@ -421,6 +448,10 @@ function renderChapters() {
 
 /* ---------------- GIOCO ---------------- */
 function startZone(zoneIdx) {
+  briefing.cancel();
+  command.close();
+  gameState.ensureNarrative().chapter = Math.max(1, Math.min(6, zoneIdx + 1));
+  gameState.save();
   mode = 'playing';
   hideScreens();
   $('modal')?.classList.add('hidden');
@@ -466,6 +497,9 @@ function togglePause(paused) {
 }
 
 function showCheckpoint(payload) {
+  lastCheckpointPayload = payload;
+  gameState.ensureNarrative().chapter = Math.min(6, payload.zoneIdx + 1);
+  gameState.save();
   mode = 'checkpoint';
   session.setPaused(true);
   hud.hide();
@@ -518,6 +552,76 @@ function showGameOver(summary) {
 function retryCheckpoint() {
   const z = Math.min(ZONES.length - 1, session.zoneIdx);
   startZone(z);
+}
+
+/* ---------------- SISTEMA NARRATIVO ---------------- */
+function playChapterBriefing(chapter, after, opts = {}) {
+  const ch = Math.max(1, Math.min(6, chapter));
+  if (session.active) session.setPaused(true);
+  hud.hide();
+  $('touch')?.classList.add('hidden');
+  hideScreens();
+  mode = 'briefing';
+  audio.setMusicMode('menu');
+  briefing.start(ch, {
+    nickname: gameState.nickname,
+    replay: !!opts.replay,
+    snapshot: narrativeSnapshot(gameState),
+    onDone: () => {
+      hideScreens();
+      after?.();
+    },
+  });
+}
+
+function replayChapterBriefing(chapter) {
+  playChapterBriefing(chapter, () => openCommandCenter(commandReturn), { replay: true });
+}
+
+function handleMissionComplete(payload) {
+  lastCheckpointPayload = payload;
+  if (!gameState.hasBriefing(6)) {
+    playChapterBriefing(6, () => playEndingSequence(payload));
+  } else {
+    playEndingSequence(payload);
+  }
+}
+
+function continueAfterCheckpoint() {
+  const payload = lastCheckpointPayload;
+  const chapter = payload ? Math.min(6, payload.zoneIdx + 1) : 1;
+  if (payload && !gameState.hasBriefing(chapter)) {
+    playChapterBriefing(chapter, () => {
+      hideScreens();
+      session.continueFromCheckpoint();
+      mode = 'playing';
+      hud.show();
+    });
+    return;
+  }
+  hideScreens();
+  session.continueFromCheckpoint();
+  mode = 'playing';
+}
+
+function openCommandCenter(returnTo = 'pause') {
+  commandReturn = returnTo;
+  if (session.active) session.setPaused(true);
+  hud.hide();
+  $('touch')?.classList.add('hidden');
+  hideScreens();
+  showScreen('screen-command');
+  mode = 'command';
+  command.open();
+  audio.sfx('ui');
+}
+
+function closeCommandCenter() {
+  command.close();
+  if (commandReturn === 'pause' && session.active) { showPauseScreen(); return; }
+  if (commandReturn === 'checkpoint') { mode = 'checkpoint'; showScreen('screen-checkpoint'); return; }
+  if (commandReturn === 'finale') { showFinaleScreen(); return; }
+  showMenu();
 }
 
 /* ---------------- HANGAR ---------------- */
@@ -580,6 +684,21 @@ function renderArchive(tab) {
     return;
   }
 
+  if (tab === 'briefing') {
+    const seen = gameState.ensureNarrative().briefingsSeen;
+    items.innerHTML = CHAPTER_TITLES.map((title, idx) => {
+      const ch = idx + 1;
+      const has = seen.includes(ch);
+      return `<div class="arc-item ${has ? '' : 'locked'}" data-arc-briefing="${ch}">
+        <div class="ai-kind">CAPITOLO ${String(ch).padStart(2, '0')} · BRIEFING</div>
+        <div class="ai-title">${title}</div>
+        <div class="mc-note">${has ? 'ARCHIVIATO · RIVEDI' : 'NON ANCORA VISUALIZZATO'}</div>
+      </div>`;
+    }).join('');
+    detail.innerHTML = '<div class="ad-empty">Seleziona un briefing per rileggere la trascrizione e rivedere la sequenza.</div>';
+    return;
+  }
+
   if (tab === 'stats') {
     items.innerHTML = ZONES.map((z, i) => `
       <div class="arc-item" data-zone-stat="${i}">
@@ -609,10 +728,12 @@ function renderArchive(tab) {
     return;
   }
 
-  const source = tab === 'science' ? SCIENCE : LOGS;
+  const fragments = gameState.ensureNarrative().fragments || [];
+  const source = tab === 'science' ? SCIENCE : [...LOGS, ...fragments];
   const unlocked = tab === 'science' ? gameState.data.science : gameState.data.logs;
   items.innerHTML = source.map((entry) => {
-    const isOpen = unlocked.includes(entry.id);
+    const isFragment = tab === 'logs' && !LOGS.some((l) => l.id === entry.id);
+    const isOpen = isFragment || unlocked.includes(entry.id);
     return `<div class="arc-item ${isOpen ? '' : 'locked'}" data-arc-id="${entry.id}" data-arc-kind="${tab}">
       <div class="ai-kind">${isOpen ? entry.kind : 'DATI NON ACQUISITI'}</div>
       <div class="ai-title">${isOpen ? entry.title : '— — —'}</div>
@@ -638,23 +759,66 @@ function showCommsEntry(index) {
 
 function showArchiveEntry(id, kind) {
   if (kind === 'comms') { showCommsEntry(Number(id)); return; }
+  const fragments = gameState.ensureNarrative().fragments || [];
+  const fragment = kind === 'logs' ? fragments.find((f) => f.id === id) : null;
   const source = kind === 'science' ? SCIENCE : LOGS;
   const unlocked = kind === 'science' ? gameState.data.science : gameState.data.logs;
-  const entry = source.find((e) => e.id === id);
+  const entry = fragment || source.find((e) => e.id === id);
   if (!entry) return;
   document.querySelectorAll('#archive-items .arc-item').forEach((el) => el.classList.toggle('active', el.dataset.arcId === id));
   const detail = $('archive-detail');
-  if (!unlocked.includes(id)) {
+  if (!fragment && !unlocked.includes(id)) {
     detail.innerHTML = `<div class="ad-kind">ACCESSO NEGATO</div><h3>Dati non acquisiti</h3><p>Questa voce non è ancora presente nel database. Scansiona i corpi celesti e recupera le registrazioni dai relitti.</p>`;
     return;
+  }
+  let metaHtml = '';
+  let linksHtml = '';
+  if (kind === 'logs') {
+    const meta = fragment
+      ? { sender: 'ARCHIVIO DI BORDO', date: '2167', source: fragment.zone || 'FONTE NON IDENTIFICATA' }
+      : recordingMeta(id);
+    const links = fragment ? [] : linkedRecordings(id, gameState.data.logs);
+    metaHtml = `<div class="cc-meta-grid">
+      <div><span>MITTENTE</span><b>${meta.sender}</b></div>
+      <div><span>DATA</span><b>${meta.date}</b></div>
+      <div><span>PROVENIENZA</span><b>${meta.source}</b></div>
+    </div>`;
+    linksHtml = links.length
+      ? `<div class="cc-links"><span>COLLEGAMENTI</span>${links.map((l) => `<b class="${l.unlocked ? '' : 'locked'}">${l.title}</b>`).join('')}</div>`
+      : '';
   }
   detail.innerHTML = `
     <div class="ad-kind">${entry.kind}</div>
     <h3>${entry.title}</h3>
+    ${metaHtml}
     <p>${entry.text}</p>
     ${entry.meaning ? `<p class="ad-meaning">SIGNIFICATO — ${entry.meaning}</p>` : ''}
+    ${linksHtml}
+    ${kind === 'logs' ? `<div class="cc-actions"><button class="btn" data-replay-log="${entry.id}">RIASCOLTA</button></div>` : ''}
     <div class="mc-note">ARCHIVIATO · A.D. 2167 · MISSIONE A.F.-01</div>`;
   audio.sfx('click');
+}
+
+function showArchiveBriefing(ch) {
+  const n = gameState.ensureNarrative();
+  const seen = n.briefingsSeen.includes(ch);
+  const stored = n.transcripts?.[String(ch)];
+  const lines = seen
+    ? (Array.isArray(stored) && stored.length ? stored : briefingTranscript(ch, narrativeSnapshot(gameState)))
+    : [];
+  document.querySelectorAll('#archive-items .arc-item').forEach((el) => el.classList.toggle('active', Number(el.dataset.arcBriefing) === ch));
+  const detail = $('archive-detail');
+  if (!seen) {
+    detail.innerHTML = `<div class="ad-kind">BRIEFING · CAPITOLO ${String(ch).padStart(2, '0')}</div><h3>Non ancora visualizzato</h3><p>Questo briefing non è presente nell'archivio. Verrà registrato al termine del settore corrispondente.</p>`;
+    return;
+  }
+  detail.innerHTML = `
+    <div class="ad-kind">TRASCRIZIONE · CAPITOLO ${String(ch).padStart(2, '0')}</div>
+    <h3>${CHAPTER_TITLES[ch - 1]}</h3>
+    <div class="cc-transcript">${lines.map((b) => `<p class="cc-line"><span>${b.section}</span>${fmt(b.text, gameState.nickname)}</p>`).join('')}</div>
+    <div class="cc-actions"><button class="btn primary" data-replay-briefing="${ch}">RIVEDI IL BRIEFING</button></div>
+    <div class="mc-note">ARCHIVIATO · A.D. 2167 · ORION A.I. DI BORDO</div>`;
+  audio.sfx('comms');
 }
 
 function closeArchive() {
@@ -785,6 +949,7 @@ function closeMap() {
     session.setPaused(false);
     return;
   }
+  if (mapReturn === 'command') { openCommandCenter(commandReturn); return; }
   if (mapReturn === 'pause') {
     if (session.active) showPauseScreen();
     else showMenu();
@@ -797,6 +962,7 @@ function closeMap() {
 /* ---------------- FINALE ---------------- */
 function playEndingSequence(payload) {
   finalePayload = payload;
+  const snap = narrativeSnapshot(gameState);
   if (session.active) session.stop();
   hud.hide();
   hideScreens();
@@ -804,7 +970,10 @@ function playEndingSequence(payload) {
   mode = 'cinematic';
   audio.init();
   audio.setMusicMode('ending');
-  cinematics.startEnding(gameState.nickname, () => showFinaleScreen(), { deep: isDeepDiscovery() });
+  cinematics.startEnding(gameState.nickname, () => showFinaleScreen(), {
+    deep: isDeepDiscovery(),
+    extraBeats: finaleVariants(snap),
+  });
 }
 
 function isDeepDiscovery() {
@@ -821,7 +990,8 @@ function showFinaleScreen() {
   const deep = isDeepDiscovery();
   $('finale-title').textContent = 'ORIGINE';
   $('finale-kicker').textContent = deep ? 'CAPITOLO 1 · SCOPERTA COMPLETA' : 'CAPITOLO 1 · COMPLETATO';
-  $('finale-text').textContent = deep
+  const snap = narrativeSnapshot(gameState);
+  const base = deep
     ? fmt(
       `Comandante {name}, ha ascoltato tutte le voci che la fascia conservava. La missione A.F.-01 è conclusa, ma ciò che ha scoperto cambia la storia dell'esplorazione umana: il Faro non era diretto alla Terra. Era un invito. E oltre Giove, qualcuno ha risposto.`,
       gameState.nickname,
@@ -830,6 +1000,12 @@ function showFinaleScreen() {
       `Comandante {name}, la missione A.F.-01 è conclusa. La struttura resta in silenzio davanti a Giove, e il segnale che vi ha condotto fin qui ha lasciato una sola certezza: non era diretto alla Terra. Era diretto a voi.`,
       gameState.nickname,
     );
+  const archiveLine = snap.logsCount >= 5
+    ? ` Le registrazioni recuperate (${snap.logsCount} su ${LOGS.length}) ricostruiscono una parte considerevole degli eventi precedenti.`
+    : snap.logsCount > 0
+      ? ` Le registrazioni recuperate (${snap.logsCount} su ${LOGS.length}) aggiungono prospettive, ma la storia resta incompleta.`
+      : ' Nessuna registrazione è stata recuperata: alcune informazioni rimangono inaccessibili.';
+  $('finale-text').textContent = base + archiveLine;
   $('finale-stats').innerHTML = `
     <div class="stat-cell"><span>DISTANZA PERCORSA</span><b>${data.stats.distance.toFixed(0)} KM</b></div>
     <div class="stat-cell"><span>TEMPO DI MISSIONE</span><b>${formatTime(data.stats.time)}</b></div>
@@ -930,10 +1106,12 @@ function handleAction(action) {
     case 'pause-settings': openSettings('pause'); break;
     case 'abort': session.stop(); showMenu(); break;
     case 'continue-mission':
-      hideScreens();
-      session.continueFromCheckpoint();
-      mode = 'playing';
+      continueAfterCheckpoint();
       break;
+    case 'pause-command': openCommandCenter('pause'); break;
+    case 'cp-command': openCommandCenter('checkpoint'); break;
+    case 'finale-command': openCommandCenter('finale'); break;
+    case 'close-command': closeCommandCenter(); break;
     case 'cp-hangar': openHangar('checkpoint', 'checkpoint'); break;
     case 'cp-abort': session.stop(); showMenu(); break;
     case 'retry-checkpoint': retryCheckpoint(); break;
@@ -947,7 +1125,10 @@ function handleAction(action) {
     case 'replay-ending':
       mode = 'cinematic';
       hideScreens();
-      cinematics.startEnding(gameState.nickname, () => showFinaleScreen(), { deep: isDeepDiscovery() });
+      cinematics.startEnding(gameState.nickname, () => showFinaleScreen(), {
+        deep: isDeepDiscovery(),
+        extraBeats: finaleVariants(narrativeSnapshot(gameState)),
+      });
       break;
     case 'finale-archive': openArchive('stats', 'finale'); break;
     case 'finale-stats': openArchive('stats', 'finale'); break;
@@ -978,10 +1159,25 @@ $('archive-items')?.addEventListener('click', (e) => {
   if (!item) return;
   if (item.dataset.zoneStat != null) return;
   if (item.dataset.commIndex != null) { showCommsEntry(Number(item.dataset.commIndex)); return; }
+  if (item.dataset.arcBriefing) { showArchiveBriefing(Number(item.dataset.arcBriefing)); return; }
   if (item.dataset.arcId) showArchiveEntry(item.dataset.arcId, item.dataset.arcKind);
 });
 
 $('archive-detail')?.addEventListener('click', (e) => {
+  const replayLog = e.target.closest('[data-replay-log]');
+  if (replayLog) {
+    const id = replayLog.dataset.replayLog;
+    const fragments = gameState.ensureNarrative().fragments || [];
+    const entry = LOGS.find((l) => l.id === id) || fragments.find((f) => f.id === id);
+    if (entry) audio.speak(entry.text, entry.kind);
+    return;
+  }
+  const replay = e.target.closest('[data-replay-briefing]');
+  if (replay) {
+    const ch = Number(replay.dataset.replayBriefing);
+    playChapterBriefing(ch, () => openArchive('briefing', archiveReturn), { replay: true });
+    return;
+  }
   const btn = e.target.closest('[data-replay-comms]');
   if (!btn) return;
   const entry = gameState.data.commsLog[Number(btn.dataset.replayComms)];
@@ -1029,6 +1225,12 @@ window.addEventListener('keydown', (e) => {
     applyCapturedBinding(e.code);
     return;
   }
+  if (mode === 'briefing') {
+    if (e.code === 'Escape') { e.preventDefault(); briefing.togglePause(); return; }
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); briefing.next(); return; }
+    return;
+  }
+  if (mode === 'command' && e.code === 'Escape') { closeCommandCenter(); return; }
   initAudioOnce();
   const pauseKey = input.codesFor('pause').includes(e.code);
   const mapKey = input.codesFor('map').includes(e.code);
@@ -1054,6 +1256,8 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => {
   cinematics.resize();
+  briefing.resize();
+  if (mode === 'command') command.resize();
   if (mode === 'map') mapView.resize();
   if (mode === 'hangar') hangar.resize();
   if (mode === 'manual') simulator.resize();
@@ -1102,6 +1306,15 @@ function loop(now) {
       cinematics.update(dt);
       cinematics.render();
       break;
+    case 'briefing':
+      briefing.update(dt);
+      briefing.render();
+      break;
+    case 'command':
+      engine.updateEnvironment(dt);
+      engine.render();
+      command.update(dt);
+      break;
     case 'finale':
       cinematics.idle(dt);
       cinematics.render();
@@ -1130,7 +1343,9 @@ if (import.meta.env.DEV) {
   window.__AF = {
     get mode() { return mode; },
     session, gameState, engine, cinematics, hud, audio, input, mapView, hangar, simulator,
+    briefing, command,
     startZone, showMenu, openMap, closeMap, openManual, closeManual, openArchive,
-    openSettings, showFinaleScreen, openHangar,
+    openSettings, showFinaleScreen, openHangar, openCommandCenter, closeCommandCenter,
+    playChapterBriefing, handleMissionComplete, continueAfterCheckpoint, replayChapterBriefing,
   };
 }

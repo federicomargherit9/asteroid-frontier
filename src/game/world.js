@@ -314,7 +314,13 @@ export class World {
     // scoperta diversa da analizzare. Restano vicini all'asse del corridoio
     // (e alla quota raggiungibile) così l'orbita non esce mai dalla mappa.
     const sciIds = ZONE_SCIENCE[zoneIdx] || ZONE_SCIENCE[0];
-    const fracs = [0.16, 0.33, 0.5, 0.68, 0.86];
+    // Le cinque finestre scientifiche vengono distribuite tra il punto di
+    // ripresa e il fondo del settore: ripartendo da un checkpoint intermedio
+    // nessun corpo deve nascere già dietro la nave, fuori portata.
+    const startFrac = Math.max(0, Math.min(0.9, this.startDistance / this.length));
+    const firstFrac = Math.min(0.91, Math.max(0.14, startFrac + 0.06));
+    const lastFrac = 0.95;
+    const fracs = Array.from({ length: 5 }, (_, i) => firstFrac + ((lastFrac - firstFrac) * i) / 4);
     fracs.forEach((frac, i) => {
       const sid = sciIds[i % sciIds.length];
       const z = -this.length * frac;
@@ -325,6 +331,9 @@ export class World {
         ast.health = 240;
         ast.maxHealth = 240;
         ast.scanReward = true;
+        // Un corpo scientifico resta fermo nella fascia: deriva e spin
+        // renderebbero l'orbita e la finestra di scansione imprevedibili.
+        ast.vel.set(0, 0, 0);
         this.sciTargets.push(ast);
         const entry = SCIENCE.find((s) => s.id === sid);
         this.pois.push({ type: 'science', name: entry?.title || 'Corpo scientifico', z, discovered: false, ast });
@@ -583,9 +592,12 @@ export class World {
           this.avoided += 1;
           opts.onAvoid?.(a);
         }
+        if (a.sci && !a.scanned) opts.onSciencePassed?.(a);
       }
 
-      if (a.type !== 'drone' && a.mesh.position.z > ship.pos.z + (a.type === 'bolide' ? 260 : 140)) {
+      // Un corpo scientifico non ancora analizzato non viene mai rimosso:
+      // resta sul radar e può essere recuperato con la manovra assistita.
+      if (a.type !== 'drone' && !(a.sci && !a.scanned) && a.mesh.position.z > ship.pos.z + (a.type === 'bolide' ? 260 : 140)) {
         this.recycleAsteroid(a);
         this.obstacles.splice(i, 1);
         continue;

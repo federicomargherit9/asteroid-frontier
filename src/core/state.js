@@ -1,8 +1,9 @@
 /* =========================================================
    PERSISTENT GAME STATE — salvataggi, potenziamenti, risorse
    ========================================================= */
-import { ZONES, TOTAL_CHECKPOINTS } from './story.js';
+import { ZONES, TOTAL_CHECKPOINTS, SCIENCE, LOGS } from './story.js';
 import { DEFAULT_BINDINGS, BINDING_ACTIONS, cloneBindings } from './bindings.js';
+import { chapterForCheckpoint } from './narrative.js';
 
 export const SAVE_KEY = 'asteroid-frontier-save-v1';
 
@@ -72,6 +73,25 @@ export const UPGRADE_DEFS = {
 export const ARMAMENT_KEYS = ['ionPower', 'ionEfficiency', 'nukeCapacity', 'targeting'];
 export const SYSTEM_KEYS = ['engine', 'shield', 'maneuver', 'sensors', 'booster', 'repair'];
 
+const DEFAULT_NARRATIVE = () => ({
+  chapter: 1,
+  briefingsSeen: [],
+  eventsSeen: [],
+  questionsAsked: [],
+  diary: [],
+  fragments: [],
+  transcripts: {},
+  anomalies: 0,
+  anomalyZones: [],
+  orbits: 0,
+  orbitIds: [],
+  drones: 0,
+  droneZones: [],
+  damage: 0,
+  damageThresholds: [],
+  visits: 0,
+});
+
 const DEFAULT_SAVE = () => ({
   version: 1,
   nickname: 'COMANDANTE',
@@ -103,6 +123,7 @@ const DEFAULT_SAVE = () => ({
   midCheckpoint: null,
   commsLog: [],
   training: { tried: [] },
+  narrative: DEFAULT_NARRATIVE(),
 });
 
 function deepMerge(base, extra) {
@@ -181,6 +202,180 @@ export class GameState {
     });
     if (this.data.commsLog.length > 120) this.data.commsLog.splice(0, this.data.commsLog.length - 120);
     this.save();
+  }
+
+  /* ---------- sistema narrativo persistente ---------- */
+  ensureNarrative() {
+    if (!this.data.narrative || typeof this.data.narrative !== 'object') {
+      this.data.narrative = DEFAULT_NARRATIVE();
+    }
+    const n = this.data.narrative;
+    const base = DEFAULT_NARRATIVE();
+    for (const key of Object.keys(base)) {
+      if (n[key] === undefined) n[key] = base[key];
+    }
+    for (const key of ['briefingsSeen', 'eventsSeen', 'questionsAsked', 'diary', 'fragments', 'anomalyZones', 'orbitIds', 'droneZones', 'damageThresholds']) {
+      if (!Array.isArray(n[key])) n[key] = [];
+    }
+    if (!n.transcripts || typeof n.transcripts !== 'object' || Array.isArray(n.transcripts)) n.transcripts = {};
+    return n;
+  }
+
+  get narrativeChapter() {
+    return Math.max(1, Math.min(6, this.ensureNarrative().chapter || chapterForCheckpoint(this.data.checkpoint)));
+  }
+
+  hasBriefing(chapter) {
+    return this.ensureNarrative().briefingsSeen.includes(Number(chapter));
+  }
+
+  markBriefingSeen(chapter) {
+    const n = this.ensureNarrative();
+    const ch = Number(chapter);
+    if (!Number.isInteger(ch) || ch < 1 || ch > 6) return false;
+    if (n.briefingsSeen.includes(ch)) return false;
+    n.briefingsSeen.push(ch);
+    n.briefingsSeen.sort((a, b) => a - b);
+    n.chapter = Math.max(n.chapter || 1, ch);
+    this.save();
+    return true;
+  }
+
+  /** Trascrizione congelata del briefing: l'archivio non la ricalcola. */
+  saveBriefingTranscript(chapter, beats = []) {
+    const n = this.ensureNarrative();
+    const ch = String(chapter);
+    if (!beats.length) return false;
+    n.transcripts[ch] = beats.map((beat) => ({
+      speaker: beat.speaker || 'ORION',
+      text: beat.text || '',
+      section: beat.section || 'BRIEFING',
+    }));
+    this.save();
+    return true;
+  }
+
+  hasEvent(id) {
+    return this.ensureNarrative().eventsSeen.includes(id);
+  }
+
+  markEventSeen(id) {
+    const n = this.ensureNarrative();
+    if (n.eventsSeen.includes(id)) return false;
+    n.eventsSeen.push(id);
+    this.save();
+    return true;
+  }
+
+  askOrion(questionId) {
+    const n = this.ensureNarrative();
+    if (!questionId || n.questionsAsked.includes(questionId)) return false;
+    n.questionsAsked.push(questionId);
+    this.save();
+    return true;
+  }
+
+  /** Il diario registra solo eventi reali: scoperte, registrazioni, danni, checkpoint. */
+  addDiary(entry = {}) {
+    if (!entry || !entry.title) return false;
+    const n = this.ensureNarrative();
+    const last = n.diary[n.diary.length - 1];
+    const zone = entry.zone || ZONES[Math.min(this.data.zone, ZONES.length - 1)]?.name || '';
+    if (last && last.kind === entry.kind && last.title === entry.title && last.zone === zone) return false;
+    n.diary.push({
+      kind: entry.kind || 'event',
+      title: String(entry.title),
+      text: String(entry.text || ''),
+      zone,
+      chapter: entry.chapter || this.narrativeChapter,
+      at: entry.at || Date.now(),
+    });
+    if (n.diary.length > 180) n.diary.splice(0, n.diary.length - 180);
+    this.save();
+    return true;
+  }
+
+  addFragment(fragment = {}) {
+    if (!fragment || !fragment.id) return false;
+    const n = this.ensureNarrative();
+    if (n.fragments.some((f) => f.id === fragment.id)) return false;
+    n.fragments.push({
+      id: fragment.id,
+      kind: fragment.kind || 'TRASMISSIONE',
+      title: fragment.title || 'Frammento senza titolo',
+      text: fragment.text || '',
+      zone: fragment.zone || ZONES[Math.min(this.data.zone, ZONES.length - 1)]?.name || '',
+      at: fragment.at || Date.now(),
+    });
+    if (n.fragments.length > 40) n.fragments.shift();
+    this.save();
+    return true;
+  }
+
+  noteAnomaly(zoneIdx) {
+    const n = this.ensureNarrative();
+    const z = Number(zoneIdx) || 0;
+    if (n.anomalyZones.includes(z)) return false;
+    n.anomalyZones.push(z);
+    n.anomalies += 1;
+    this.addDiary({
+      kind: 'anomaly',
+      title: 'Anomalia gravitazionale registrata',
+      text: 'Il campo instabile ha alterato la navigazione. I dati sono stati conservati per il confronto.',
+      zone: ZONES[z]?.name,
+    });
+    return true;
+  }
+
+  noteOrbit(id, title, zoneIdx) {
+    const n = this.ensureNarrative();
+    if (!id || n.orbitIds.includes(id)) return false;
+    n.orbitIds.push(id);
+    n.orbits += 1;
+    this.addDiary({
+      kind: 'event',
+      title: `Orbita stabile: ${title || id}`,
+      text: 'Corpo celeste avvicinato e inserito in orbita stabile durante l\'esplorazione.',
+      zone: ZONES[Number(zoneIdx) || 0]?.name,
+    });
+    return true;
+  }
+
+  noteDrone(zoneIdx) {
+    const n = this.ensureNarrative();
+    const z = Number(zoneIdx) || 0;
+    if (n.droneZones.includes(z)) return false;
+    n.droneZones.push(z);
+    n.drones += 1;
+    this.addDiary({
+      kind: 'drone',
+      title: 'Drone sentinella identificato',
+      text: 'Unità automatica senza insegne, manovre di sorveglianza perimetrale. Segnalazione archiviata.',
+      zone: ZONES[z]?.name,
+    });
+    return true;
+  }
+
+  noteDamage(amount, hull) {
+    const n = this.ensureNarrative();
+    const dmg = Math.max(0, Number(amount) || 0);
+    if (dmg <= 0) return false;
+    n.damage += dmg;
+    if (typeof hull === 'number') this.data.hull = Math.max(0, Math.min(100, hull));
+    const hullNow = this.data.hull ?? 100;
+    let crossed = null;
+    if (hullNow < 40 && !n.damageThresholds.includes('critical')) crossed = 'critical';
+    else if (hullNow < 70 && !n.damageThresholds.includes('warn')) crossed = 'warn';
+    if (crossed) {
+      n.damageThresholds.push(crossed);
+      this.addDiary({
+        kind: 'damage',
+        title: crossed === 'critical' ? 'Integrità critica registrata' : 'Stress strutturale registrato',
+        text: `Integrità dello scafo al ${Math.round(hullNow)}%. Verifica strutturale richiesta al centro di comando.`,
+        zone: ZONES[Math.min(this.data.zone, ZONES.length - 1)]?.name,
+      });
+    }
+    return true;
   }
 
   setMidCheckpoint(zone, distance) {
@@ -317,6 +512,7 @@ export class GameState {
     this.data.zoneStars = [0, 0, 0, 0, 0, 0];
     this.data.midCheckpoint = null;
     this.data.commsLog = [];
+    this.data.narrative = DEFAULT_NARRATIVE();
     this.data.resources = { crystals: 0, materials: 0, data: 0, samples: 0 };
     this.data.hull = 100;
     this.data.upgrades = {
@@ -327,10 +523,18 @@ export class GameState {
     this.save();
   }
 
-  unlockScience(id) {
+  unlockScience(id, options = {}) {
     if (!id || this.data.science.includes(id)) return false;
     this.data.science.push(id);
     this.data.stats.scans += 1;
+    const entry = SCIENCE.find((s) => s.id === id);
+    if (options.diary !== false) {
+      this.addDiary({
+        kind: 'science',
+        title: entry ? `Analisi completata: ${entry.title}` : 'Analisi scientifica completata',
+        text: entry ? `${entry.kind}. Dati e significato archiviati nel terminale scientifico.` : 'I dati sono stati archiviati.',
+      });
+    }
     this.save();
     return true;
   }
@@ -339,6 +543,12 @@ export class GameState {
     if (!id || this.data.logs.includes(id)) return false;
     this.data.logs.push(id);
     this.data.stats.logsFound += 1;
+    const entry = LOGS.find((l) => l.id === id);
+    this.addDiary({
+      kind: 'log',
+      title: entry ? `Registrazione recuperata: ${entry.title}` : 'Registrazione recuperata',
+      text: entry ? entry.text : 'Il contenuto è disponibile nell\'archivio delle registrazioni.',
+    });
     this.save();
     return true;
   }
@@ -356,6 +566,13 @@ export class GameState {
     this.data.zone = Math.max(this.data.zone, Math.min(ZONES.length - 1, zoneIdx + 1));
     this.data.highestZone = Math.max(this.data.highestZone, Math.min(ZONES.length - 1, zoneIdx + 1));
     this.data.midCheckpoint = null;
+    this.addDiary({
+      kind: 'sector',
+      title: `Settore completato: ${ZONES[zoneIdx]?.title || 'A.F.-01'}`,
+      text: `Checkpoint ${String(zoneIdx + 1).padStart(2, '0')} raggiunto. Dati di volo trasmessi alla base.`,
+      zone: ZONES[zoneIdx]?.name,
+      chapter: Math.min(6, zoneIdx + 1),
+    });
     this.save();
     return stars;
   }
@@ -364,6 +581,13 @@ export class GameState {
     this.data.chapter1Complete = true;
     this.data.endingSeen = true;
     this.data.checkpoint = TOTAL_CHECKPOINTS;
+    this.addDiary({
+      kind: 'sector',
+      title: 'Campagna A.F.-01 completata',
+      text: 'Il Faro è stato raggiunto. Il secondo segnale resta oltre Giove.',
+      zone: 'IL FARO',
+      chapter: 6,
+    });
     this.save();
   }
 
