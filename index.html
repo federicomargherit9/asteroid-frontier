@@ -13,8 +13,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Asteroid Frontier" />
     <title>ASTEROID FRONTIER — 2167</title>
-    <script type="module" crossorigin src="./assets/index-D6gI1M8R.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-D0miTile.css">
+    <script type="module" crossorigin src="./assets/index-OjaltW3u.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DBCHrJE9.css">
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -139,6 +139,10 @@
         <div class="manual-section">
           <div class="manual-section-title">ORBITA E ANALISI DI QUALUNQUE CORPO</div>
           <p class="panel-text">Ogni settore contiene <b>cinque corpi scientifici</b>: rocce marcate, ognuna con una scoperta diversa da analizzare. I comandi sono sempre gli stessi su <b>asteroidi, corpi scientifici, droni e stazione</b>: <b>T</b> aggancia il contatto (il riquadro <b>BERSAGLIO</b> si illumina e resta visibile), <b>R</b> avvicina lentamente e inserisce l'<b>orbita stabile</b> (A/D inverte il senso), <b>E</b> tiene premuto il raggio di scansione. In orbita tieni premuto <b>E</b> per l'intera <b>analisi, circa 8 secondi</b>: il pannello mostra una scoperta alla volta, con il significato al 100%, e la nave <b>continua l'orbita</b>. Mentre orbiti o scansioni puoi premere <b>T</b> per agganciare un altro corpo — per esempio un drone in arrivo — e colpirlo senza interrompere l'analisi. Per uscire dall'orbita premi di nuovo <b>R</b>, oppure usa l'<b>impulso (SPAZIO)</b> o l'<b>acceleratore (SHIFT)</b>. Alla stazione di fine settore <b>R</b> avvia l'attracco assistito.</p>
+        </div>
+        <div class="manual-section">
+          <div class="manual-section-title">ORION · MEMORIA DI MISSIONE E CENTRO DI COMANDO</div>
+          <p class="panel-text">Al termine di ogni settore, dopo il checkpoint, Orion convoca il comandante nella <b>sala di comando</b> per il <b>briefing di fine capitolo</b>: una sequenza in prima persona breve, l'occhio olografico e otto passaggi fissi (saluto, riepilogo, scoperte, anomalie, storia, settore successivo, avvertimento, conclusione). I sottotitoli si possono <b>mettere in pausa</b> (ESC o pulsante PAUSA) e la sequenza si può <b>saltare</b>. Orion usa i <b>dati reali della partita</b>: scoperte, registrazioni, anomalie, danni e tempo di volo; se un dato non esiste, usa una frase neutra e non inventa azioni. Dal menu di pausa o dal checkpoint si apre il <b>CENTRO DI COMANDO</b>: mappa stellare, archivio delle registrazioni e dei briefing, terminale scientifico, diario di missione e terminale Orion con <b>domande a risposte predefinite</b>, diverse per capitolo. Il centro di comando è un <b>ambiente 2D interattivo</b>, non un interno 3D percorribile; il corridoio del briefing è invece una sequenza cinematografica in prima persona. Non esiste doppiaggio: i dialoghi usano sottotitoli e animazioni sincronizzate. I documenti non hanno un sistema dedicato: sono archiviati come registrazioni e frammenti. Il terminale Orion usa <b>risposte predefinite</b>, non un modello linguistico.</p>
         </div>
         <div class="manual-section">
           <div class="manual-section-title">BOLIDI — MINACCIA AD ALTA VELOCITÀ</div>
@@ -267,6 +271,7 @@
               <button class="tab active" data-archive="science">SCOPERTE</button>
               <button class="tab" data-archive="logs">REGISTRAZIONI</button>
               <button class="tab" data-archive="stats">STATISTICHE</button>
+              <button class="tab" data-archive="briefing">BRIEFING</button>
               <button class="tab" data-archive="comms">COMUNICAZIONI</button>
             </div>
             <div id="archive-items" class="archive-items"></div>
@@ -365,6 +370,7 @@
         <div class="panel-actions column">
           <button class="btn primary" data-action="resume">RIPRENDI</button>
           <button class="btn" data-action="pause-map">MAPPA MISSIONE</button>
+          <button class="btn" data-action="pause-command">CENTRO DI COMANDO</button>
           <button class="btn" data-action="pause-archive">ARCHIVIO SCIENTIFICO</button>
           <button class="btn" data-action="pause-manual">MANUALE DI VOLO</button>
           <button class="btn" data-action="pause-hangar">HANGAR</button>
@@ -386,6 +392,7 @@
             <div class="cp-stats" id="cp-stats"></div>
             <div class="panel-actions">
               <button class="btn primary" data-action="continue-mission">CONTINUA MISSIONE</button>
+              <button class="btn" data-action="cp-command">CENTRO DI COMANDO</button>
               <button class="btn" data-action="cp-manual">MANUALE DI VOLO</button>
               <button class="btn" data-action="cp-hangar">HANGAR</button>
               <button class="btn ghost" data-action="cp-abort">SALVA E TORNA AL MENU</button>
@@ -530,6 +537,14 @@
 
       <div id="boss-banner" class="hidden"><span id="boss-title">—</span><i></i></div>
 
+      <div id="maneuver-overlay" aria-hidden="true">
+        <div class="maneuver-card">
+          <div class="maneuver-kicker">ORION · PILOTAGGIO ASSISTITO</div>
+          <div class="maneuver-title">MANOVRA DI RECUPERO</div>
+          <div class="maneuver-sub" id="maneuver-sub">Rientro in avvicinamento al corpo scientifico</div>
+        </div>
+      </div>
+
       <div id="cockpit-frame" class="hidden">
         <div class="cpf-windshield"></div>
         <div class="cpf-strut left"></div>
@@ -615,6 +630,73 @@
       </div>
     </section>
 
+    <!-- ===================== COMMAND CENTER ===================== -->
+    <section id="screen-command" class="screen">
+      <div class="panel wide cc-shell">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">A.F.-01 · SALA DI COMANDO</div>
+            <h2>CENTRO DI COMANDO</h2>
+          </div>
+          <div class="cc-head-right">
+            <span class="cc-sublabel">AMBIENTE 2D · TERMINALI INTERATTIVI</span>
+            <button class="btn ghost" data-action="close-command">CHIUDI</button>
+          </div>
+        </div>
+        <div id="cc-status" class="cc-status"></div>
+        <div class="cc-grid">
+          <div id="cc-room" class="cc-room">
+            <div class="cc-room-grid"></div>
+            <button type="button" class="cc-console cc-p-map" data-console="map"><span class="cc-ico">◇</span><b>MAPPA</b><em>ROTTA E CHECKPOINT</em></button>
+            <button type="button" class="cc-console cc-p-archive" data-console="archive"><span class="cc-ico">▤</span><b>ARCHIVIO</b><em>REGISTRAZIONI</em></button>
+            <button type="button" class="cc-console cc-p-science" data-console="science"><span class="cc-ico">⌬</span><b>SCIENZA</b><em>SCANSIONI</em></button>
+            <button type="button" class="cc-console cc-p-diary" data-console="diary"><span class="cc-ico">☰</span><b>DIARIO</b><em>CRONOLOGIA</em></button>
+            <button type="button" class="cc-console cc-p-orion" data-console="orion"><span class="cc-ico">◉</span><b>ORION</b><em>DOMANDE</em></button>
+            <button type="button" class="cc-console cc-ghost hidden" id="cc-ghost" data-console="ghost"><span class="cc-ico">?</span><b>TERMINALE 02</b><em>NON REGISTRATO</em></button>
+            <button type="button" class="cc-eye-wrap cc-p-eye" data-console="orion" aria-label="Terminale Orion">
+              <canvas id="cc-eye"></canvas>
+              <span>ORION · A.I. DI BORDO</span>
+            </button>
+          </div>
+          <div class="cc-content" id="cc-content"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== BRIEFING / ORION ===================== -->
+    <div id="briefing" class="hidden">
+      <div class="brief-letterbox top"></div>
+      <div class="brief-letterbox bottom"></div>
+      <div class="brief-top">
+        <div>
+          <span id="brief-kicker">CAPITOLO 01 · BRIEFING DI FINE SETTORE</span>
+          <b id="brief-title">ORBITA DI MARTE</b>
+        </div>
+        <button id="brief-top-skip" class="brief-skip" type="button">SALTA SEQUENZA ▸</button>
+      </div>
+      <div id="brief-caption" class="brief-caption"></div>
+      <div id="brief-eye-wrap" class="brief-eye-wrap hidden">
+        <canvas id="orion-eye"></canvas>
+        <span id="brief-eye-label">ORION · A.I. DI BORDO</span>
+      </div>
+      <div class="brief-subs">
+        <div class="brief-meta">
+          <span id="brief-section">BRIEFING</span>
+          <b id="brief-speaker">ORION</b>
+        </div>
+        <p id="brief-text"></p>
+        <div id="brief-dots" class="brief-dots"></div>
+        <div class="brief-foot">
+          <span id="brief-state">SOTTOTITOLI · NESSUNA VOCE REGISTRATA · ARCHIVIO DISPONIBILE</span>
+          <div class="brief-actions">
+            <button id="brief-pause" class="mini-btn" type="button">PAUSA</button>
+            <button id="brief-next" class="mini-btn" type="button">AVANTI ▸</button>
+            <button id="brief-skip" class="mini-btn" type="button">SALTA ▸</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- ===================== ENDING / CINEMATIC ===================== -->
     <div id="cinematic" class="hidden">
       <div class="cine-bars"><i></i><i></i></div>
@@ -638,6 +720,7 @@
           <div class="finale-stats" id="finale-stats"></div>
           <div class="finale-actions">
             <button class="btn primary" data-action="replay-ending">RIVEDI IL FINALE</button>
+            <button class="btn" data-action="finale-command">CENTRO DI COMANDO</button>
             <button class="btn" data-action="finale-archive">ARCHIVIO DELLA MISSIONE</button>
             <button class="btn" data-action="finale-stats">STATISTICHE FINALI</button>
             <button class="btn ghost" data-action="finale-menu">TORNA AL MENU PRINCIPALE</button>
