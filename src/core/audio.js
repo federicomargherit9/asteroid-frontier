@@ -31,6 +31,10 @@ export class AudioEngine {
     this.engineGain = null;
     this.lastAlarm = 0;
     this.musicMode = 'menu';
+    // Ducking della musica: gli allarmi devono restare intelligibili anche
+    // quando il giocatore ha alzato il volume della colonna sonora.
+    this.musicDuck = 1;
+    this.duckUntil = 0;
 
     // Partitura del menu / pausa: epica e scientifica, con accordi larghi,
     // un motivo di ottoni sintetici e nessun brusio di motore.
@@ -96,15 +100,33 @@ export class AudioEngine {
 
   refreshMusicGain(constant = 0.6) {
     if (!this.started) return;
-    const target = Math.max(0.0001, (this.volumes.music ?? 0.5) * this.musicModeConfig().gain * 0.5);
+    const target = Math.max(0.0001, (this.volumes.music ?? 0.5) * this.musicModeConfig().gain * 0.5 * (this.musicDuck ?? 1));
     this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, constant);
+  }
+
+  /** Abbassa temporaneamente la musica sotto allarmi e avvisi. */
+  duckMusic(amount = 0.42, seconds = 1.3) {
+    if (!this.started) return;
+    this.musicDuck = Math.min(this.musicDuck ?? 1, amount);
+    this.duckUntil = Math.max(this.duckUntil || 0, performance.now() + seconds * 1000);
+    this.refreshMusicGain(0.08);
   }
 
   applyVolumes(v) {
     this.volumes = { ...this.volumes, ...v };
     if (!this.started) return;
     this.sfxGain.gain.setTargetAtTime((this.volumes.sfx ?? 0.8) * 0.7, this.ctx.currentTime, 0.1);
-    this.commsGain.gain.setTargetAtTime((this.volumes.comms ?? 0.7) * 0.55, this.ctx.currentTime, 0.1);
+    const comms = Math.max(0, Math.min(1, this.volumes.comms ?? 0.7));
+    if (comms <= 0.001) {
+      // A 0 il canale deve essere davvero muto, non solo quasi muto.
+      this.commsGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.commsGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    } else {
+      this.commsGain.gain.setTargetAtTime(comms * 0.55, this.ctx.currentTime, 0.1);
+    }
+    if (comms <= 0.001 && 'speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (err) { /* noop */ }
+    }
     this.refreshMusicGain(0.2);
   }
 
@@ -222,6 +244,13 @@ export class AudioEngine {
   update(dt, opts = {}) {
     if (!this.started) return;
     const { danger = 0, active = false } = opts;
+    // Ripristino graduale dopo il ducking; non riporto la musica di colpo
+    // al volume pieno appena finisce l'allarme.
+    if (performance.now() > (this.duckUntil || 0) && (this.musicDuck ?? 1) < 0.999) {
+      this.musicDuck += (1 - this.musicDuck) * Math.min(1, dt * 1.6);
+      if (this.musicDuck > 0.995) this.musicDuck = 1;
+      this.refreshMusicGain(0.2);
+    }
     if (this.musicMode === 'menu') {
       this.updateMenuScore(dt);
       return;
@@ -299,8 +328,12 @@ export class AudioEngine {
     osc.type = type || 'sine';
     osc.frequency.setValueAtTime(freq, t);
     if (glideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), t + dur);
+    const attack = Math.min(0.045, dur * 0.28);
+    const release = Math.min(0.18, Math.max(0.03, dur * 0.22));
+    const hold = Math.max(attack, dur - release);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + Math.min(0.02, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * 0.7), t + hold);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(g);
     g.connect(dest || this.sfxGain);
@@ -318,8 +351,12 @@ export class AudioEngine {
     f.frequency.setValueAtTime(freq, t);
     if (glideTo) f.frequency.exponentialRampToValueAtTime(Math.max(40, glideTo), t + dur);
     const g = this.ctx.createGain();
+    const attack = Math.min(0.05, dur * 0.28);
+    const release = Math.min(0.2, Math.max(0.03, dur * 0.22));
+    const hold = Math.max(attack, dur - release);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.02);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * 0.7), t + hold);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f);
     f.connect(g);
@@ -367,10 +404,12 @@ export class AudioEngine {
         this.tone(1400, 0.3, 'sine', 0.05, t + 0.26, this.sfxGain);
         break;
       case 'alarm':
+        this.duckMusic(0.38, 1.4);
         this.tone(520, 0.16, 'square', 0.05, t, this.sfxGain);
         this.tone(390, 0.16, 'square', 0.05, t + 0.2, this.sfxGain);
         break;
       case 'warning':
+        this.duckMusic(0.52, 1.5);
         this.tone(300, 0.25, 'sawtooth', 0.06, t, this.sfxGain);
         this.tone(240, 0.25, 'sawtooth', 0.06, t + 0.3, this.sfxGain);
         break;
@@ -416,7 +455,9 @@ export class AudioEngine {
     osc.start();
     this.beamOsc = osc;
     this.beamGain = g;
-    g.gain.setTargetAtTime(0.06, this.ctx.currentTime, 0.08);
+    // Attacco più graduale: il cannone ionico non deve più "cliccare"
+    // quando viene acceso.
+    g.gain.setTargetAtTime(0.05, this.ctx.currentTime, 0.18);
   }
 
   updateBeam() {
@@ -429,24 +470,31 @@ export class AudioEngine {
     if (!this.beamOn || !this.ctx) return;
     this.beamOn = false;
     const t = this.ctx.currentTime;
-    this.beamGain.gain.setTargetAtTime(0.0001, t, 0.06);
+    this.beamGain.gain.setTargetAtTime(0.0001, t, 0.22);
     const osc = this.beamOsc;
-    setTimeout(() => { try { osc.stop(); } catch (e) { /* noop */ } }, 300);
+    setTimeout(() => { try { osc.stop(); } catch (e) { /* noop */ } }, 520);
     this.beamOsc = null;
     this.beamGain = null;
   }
 
   /** Riascolta una comunicazione archiviata con la sintesi vocale, se disponibile. */
   speak(text, speaker = '') {
-    this.sfx('comms');
+    const volume = Math.max(0, Math.min(1, this.volumes.comms ?? 0.7));
     if (!text || !('speechSynthesis' in window)) return false;
+    if (volume <= 0.001) {
+      try { window.speechSynthesis.cancel(); } catch (err) { /* noop */ }
+      return false;
+    }
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(String(text));
       utter.lang = 'it-IT';
       utter.rate = 0.92;
       utter.pitch = speaker.includes('ORION') ? 0.72 : 1;
-      utter.volume = Math.max(0.15, this.volumes.comms ?? 0.7);
+      utter.volume = volume;
+      // Il cue radio è parte delle comunicazioni: a volume 0 deve tacere
+      // insieme alla sintesi, non restare l'unico suono residuo.
+      this.sfx('comms');
       window.speechSynthesis.speak(utter);
       return true;
     } catch (err) {

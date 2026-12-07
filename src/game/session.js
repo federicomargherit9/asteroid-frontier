@@ -10,6 +10,7 @@ import { World } from './world.js';
 import { Hazards } from './hazards.js';
 import { Weapons } from './weapons.js';
 import { Ship } from './ship.js';
+import { selectBolideThreat } from './bolideWarning.js';
 
 const ZONE_TOTAL = ZONES.reduce((a, z) => a + z.length, 0);
 const SCAN_DURATION = 8;
@@ -23,13 +24,14 @@ function scienceFindings(entry) {
 }
 
 export class GameSession {
-  constructor({ engine, state, input, audio, hud, callbacks = {} }) {
+  constructor({ engine, state, input, audio, hud, callbacks = {}, seed = 0xA57E2167 }) {
     this.engine = engine;
     this.state = state;
     this.input = input;
     this.audio = audio;
     this.hud = hud;
     this.callbacks = callbacks;
+    this.seed = seed >>> 0;
 
     this.effects = new Effects(engine.scene);
     this.world = new World(engine, state, this.effects);
@@ -44,11 +46,15 @@ export class GameSession {
     this.cockpit = false;
     this.zoneIdx = 0;
     this.zone = ZONES[0];
+    this.intent = 'resume';
     this.progress = 0;
     this.missionProgress = 0;
     this.nearestDistance = 999;
     this.resetScanState();
     this.bolideNear = null;
+    this.bolideThreat = null;
+    this.bolideWarningAt = null;
+    this.bolideWarningLead = null;
     this.selectedTarget = null;
     this.selectionLock = 0;
     this.approachActive = false;
@@ -64,6 +70,8 @@ export class GameSession {
     this.ambientFired = new Set();
     this.tutorialShown = new Set();
     this.midCheckpointDone = false;
+    this.checkpointCommitArgs = null;
+    this.checkpointSaveFailed = false;
     this.droneAlerted = false;
     this.anomalyIntensity = 0;
     this.resumeDistance = 0;
@@ -72,7 +80,15 @@ export class GameSession {
     this.repairActive = false;
     this.repairTime = 0;
     this.repairDuration = 6.5;
+    this.repairCostReserved = null;
+    this.repairPreviewOpen = false;
+    this.repairRate = 1;
+    this.repairOutcome = null;
+    this.scanLatched = false;
+    this.scanProgressByTarget = new Map();
     this._energyLocked = false;
+    this._shieldSound = false;
+    this.activeHazards = [];
     this.hideWorld();
     this.hud.hide();
   }
@@ -91,14 +107,21 @@ export class GameSession {
     this.scanKind = '';
     this.scanReport = null;
     this.scanReportTimer = 0;
+    this.scanLatched = false;
   }
 
   /* ---------------- lifecycle ---------------- */
-  start(zoneIdx = 0, resumeDistance = null) {
+  start(zoneIdx = 0, resumeDistance = null, options = {}) {
     const idx = Math.max(0, Math.min(ZONES.length - 1, zoneIdx));
-    const resume = resumeDistance == null ? this.state.midCheckpointFor(idx) : resumeDistance;
+    const intent = options.intent || 'resume';
+    const restoreHull = !!options.restoreHull;
+    const resume = intent === 'replay'
+      ? 0
+      : (resumeDistance == null ? this.state.midCheckpointFor(idx) : resumeDistance);
     this.zoneIdx = idx;
     this.zone = ZONES[idx];
+    this.intent = intent;
+    this.seed = (options.seed ?? this.seed) >>> 0;
     this.resumeDistance = Math.max(0, Math.min(this.zone.length - 100, resume));
     this.active = true;
     this.paused = false;
@@ -106,11 +129,20 @@ export class GameSession {
     this.deathHandled = false;
     this.checkpointActive = false;
     this.progress = 0;
-    this.zoneTime = 0;
+    const mid = intent !== 'replay' ? this.state.data.midCheckpoint : null;
+    const resumedFromMid = !!mid
+      && mid.zone === idx
+      && Math.abs(this.resumeDistance - Number(mid.distance || 0)) < 1;
+    // Il tempo del settore non riparte da zero quando si riprende da un boa:
+    // il record deve rappresentare l'intero settore, non solo la metà finale.
+    this.zoneTime = resumedFromMid ? Math.max(0, Number(mid.time) || 0) : 0;
     this.avoided = 0;
     this.scans = 0;
     this.resetScanState();
     this.bolideNear = null;
+    this.bolideThreat = null;
+    this.bolideWarningAt = null;
+    this.bolideWarningLead = null;
     this.selectedTarget = null;
     this.selectionLock = 0;
     this.approachActive = false;
@@ -120,6 +152,8 @@ export class GameSession {
     this.ambientFired = new Set();
     this.tutorialShown = new Set();
     this.midCheckpointDone = false;
+    this.checkpointCommitArgs = null;
+    this.checkpointSaveFailed = false;
     this.droneAlerted = false;
     this.anomalyIntensity = 0;
     this.docking = false;
@@ -127,7 +161,15 @@ export class GameSession {
     this.repairActive = false;
     this.repairTime = 0;
     this.repairDuration = this.state.repairDuration();
+    this.repairCostReserved = null;
+    this.repairPreviewOpen = false;
+    this.repairRate = 1;
+    this.repairOutcome = null;
+    this.scanLatched = false;
+    this.scanProgressByTarget.clear();
     this._energyLocked = false;
+    this._shieldSound = false;
+    this.activeHazards = [];
     this.msgCooldown = 0;
     this.objective = this.zone.objective;
     this.nextCheckpointName = this.zone.checkpoint.name;
@@ -140,11 +182,31 @@ export class GameSession {
     this.showWorld();
 
     const startProgress = this.resumeDistance / this.zone.length;
+    this.world.setSeed(this.seed);
+    this.hazards.setSeed(this.seed);
+    this.ship.setSeed(this.seed);
     this.world.reset(idx, this.resumeDistance);
     this.hazards.reset(idx, startProgress);
     this.ship.reset(-this.resumeDistance, idx);
-    // Lo scafo non si ripara ai checkpoint: si conserva tra un settore e l'altro.
-    this.ship.hull = Math.max(1, Math.min(100, this.state.data.hull ?? 100));
+    // Lo scafo non si ripara ai checkpoint: si conserva tra un settore e
+    // l'altro. Dopo una distruzione il salvataggio contiene 0: in quel caso
+    // riparto dall'integrità registrata al checkpoint, mai da 1.
+    const savedHull = Number(this.state.data.hull);
+    const fallbackHull = Number(this.state.data.resumeHull);
+    const validHull = (value) => (Number.isFinite(value) && value > 0 ? value : null);
+    const spawnHull = restoreHull
+      ? (validHull(fallbackHull) ?? 100)
+      : (validHull(savedHull) ?? validHull(fallbackHull) ?? 100);
+    this.ship.hull = Math.max(1, Math.min(100, spawnHull));
+    // Un replay non deve riscrivere lo scafo della campagna: lo stato di
+    // ripresa appartiene al checkpoint di frontiera, non alla partita libera.
+    if (intent !== 'replay') {
+      this.state.data.hull = this.ship.hull;
+      // Il ripristino dopo una perdita di contesto deve essere durevole:
+      // se la pagina viene ricaricata subito dopo, vale l'integrità del
+      // checkpoint, non lo scafo provvisorio della sessione persa.
+      if (restoreHull) this.state.save();
+    }
     this.ship.applyCosmetics(this.state.data.cosmetics);
     this.weapons.reset();
     this.effects.clear();
@@ -219,6 +281,8 @@ export class GameSession {
   setPaused(p) {
     this.paused = p;
     if (p) {
+      this.scanLatched = false;
+      this.saveScanProgress();
       this.audio.stopBeam();
       this.weapons.ionActive = false;
       this.weapons.beamGroup.visible = false;
@@ -235,6 +299,10 @@ export class GameSession {
   }
 
   /* ---------------- controls ---------------- */
+  key(action) {
+    return keyLabel(this.input.codesFor(action)[0] || '');
+  }
+
   readControls() {
     return {
       x: this.input.axisX,
@@ -252,12 +320,15 @@ export class GameSession {
   }
 
   handleActions() {
+    if (this.input.consume('repair')) {
+      this.toggleRepair();
+      return;
+    }
     if (this.repairActive) return;
     if (this.input.consume('nuke')) this.fireNuke();
     if (this.input.consume('cockpit')) this.toggleCockpit();
     if (this.input.consume('target')) this.cycleTarget();
     if (this.input.consume('approach')) this.toggleApproach();
-    if (this.input.consume('repair')) this.startRepair();
   }
 
   say(speaker, text, duration = 6, priority = 0) {
@@ -291,20 +362,22 @@ export class GameSession {
 
   targetLabel(target) {
     if (!target) return { kind: '—', name: '—', action: '' };
+    const approachKey = this.key('approach');
+    const scanKey = this.key('scan');
     const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
     const approaching = this.ship.approachTarget === target && !orbiting;
     if (target.isStation) {
       return {
         kind: approaching ? 'ATTRAZZO IN CORSO' : 'ATTRAZZO',
         name: target.name || 'STAZIONE',
-        action: approaching ? 'R · ANNULLA ATTRAZZO' : 'R · ATTRAZZO ASSISTITO',
+        action: approaching ? `${approachKey} · ANNULLA ATTRAZZO` : `${approachKey} · ATTRAZZO ASSISTITO`,
       };
     }
     if (target.type === 'drone') {
       return {
         kind: orbiting ? 'OSTILE · IN ORBITA' : 'OSTILE · AGGANCIATO',
         name: 'DRONE SENTINELLA',
-        action: orbiting ? 'R · LASCIA L\'ORBITA · F IONICO' : 'R · AVVICINA E ORBITA · F IONICO',
+        action: orbiting ? `${approachKey} · LASCIA L'ORBITA · F IONICO` : `${approachKey} · AVVICINA E ORBITA · F IONICO`,
       };
     }
     if (target.type === 'bolide') {
@@ -316,7 +389,7 @@ export class GameSession {
         return {
           kind: orbiting ? 'SCIENZA · IN ORBITA' : 'SCIENZA · ANALIZZATO',
           name: entry?.title || 'CORPO SCIENTIFICO',
-          action: orbiting ? 'R · LASCIA L\'ORBITA' : 'R · ORBITA ASSISTITA',
+          action: orbiting ? `${approachKey} · LASCIA L'ORBITA · ${scanKey} NESSUNA ANALISI` : `${approachKey} · ORBITA ASSISTITA`,
         };
       }
       const behind = target.mesh.position.z > this.ship.pos.z + 40;
@@ -325,16 +398,16 @@ export class GameSession {
         kind: orbiting ? 'SCIENZA · IN ORBITA' : needsRecovery ? 'SCIENZA · CORPO SUPERATO' : 'SCIENZA · PRIORITARIO',
         name: entry?.title || 'CORPO SCIENTIFICO',
         action: orbiting
-          ? `E · SCANSIONE ${Math.round(this.scanProgress * 100)}% · R PER USCIRE`
+          ? `${scanKey} · SCANSIONE ${Math.round(this.scanProgress * 100)}% · ${approachKey} PER USCIRE`
           : needsRecovery
-            ? 'R · MANOVRA DI RECUPERO'
-            : 'R · AVVICINA E ORBITA · E SCANSIONA',
+            ? `${approachKey} · MANOVRA DI RECUPERO`
+            : `${approachKey} · AVVICINA E ORBITA · ${scanKey} SCANSIONA`,
       };
     }
     return {
       kind: orbiting ? 'ROCCIA · IN ORBITA' : target.big ? 'ROCCIA MAGGIORE' : 'ASTEROIDE',
       name: target.big ? 'ASTEROIDE MAGGIORE' : 'ASTEROIDE',
-      action: orbiting ? 'R · LASCIA L\'ORBITA' : 'R · AVVICINA E ORBITA',
+      action: orbiting ? `${approachKey} · LASCIA L'ORBITA` : `${approachKey} · AVVICINA E ORBITA`,
     };
   }
 
@@ -364,8 +437,27 @@ export class GameSession {
     // stabile anche dopo aver completato una scoperta. T può comunque
     // agganciare un altro corpo senza interrompere l'orbita.
     if (this.ship.orbiting || this.ship.scanning) return;
+    // La stazione di fine settore ha la precedenza quando è vicina: l'attracco
+    // non deve restare bloccato da un corpo scientifico già superato.
+    const station = this.stationTarget();
+    if (!this.selectedTarget && station
+      && station.mesh.position.distanceTo(this.ship.pos) < this.state.radarRange() * 0.8) {
+      this.setSelected(station);
+      this.hud.toast('STAZIONE IN PORTATA · AUTO-AGGANCIO', 'good', 2.8);
+      return;
+    }
     const nearest = this.nearestScienceTarget(680);
-    if (!nearest || this.selectedTarget === nearest) return;
+    if (!nearest) {
+      // Auto-aggancio della stazione: appena entra in portata il contatto di
+      // attracco viene proposto, senza costringere a ciclare le rocce.
+      if (!this.selectedTarget && station
+        && station.mesh.position.distanceTo(this.ship.pos) < this.state.radarRange() * 0.8) {
+        this.setSelected(station);
+        this.hud.toast('STAZIONE IN PORTATA · AUTO-AGGANCIO', 'good', 2.8);
+      }
+      return;
+    }
+    if (this.selectedTarget === nearest) return;
     const sel = this.selectedTarget;
     const keep = sel && sel.alive !== false && (sel.isStation || sel.type === 'drone' || (sel.sci && !sel.scanned));
     if (keep) return;
@@ -419,9 +511,26 @@ export class GameSession {
     const target = this.selectedTarget;
     if (!target || target.alive === false) return null;
     const label = this.targetLabel(target);
+    const distance = target.mesh ? target.mesh.position.distanceTo(this.ship.pos) : 0;
+    const range = this.state.radarRange();
+    const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
+    const ahead = !!target.mesh && target.mesh.position.z < this.ship.pos.z - 8;
+    // ETA stimata con la velocità attuale: è un dato di rotta, non una
+    // promessa. Per i corpi superati resta disponibile la manovra di recupero.
+    const eta = orbiting
+      ? 0
+      : ahead
+        ? Math.max(0, (distance - 60) / Math.max(1, this.ship.speed))
+        : null;
     return {
       ...label,
-      distance: target.mesh ? target.mesh.position.distanceTo(this.ship.pos) : 0,
+      distance,
+      range,
+      inRange: distance <= range,
+      atEdge: distance > range,
+      nearEdge: distance <= range && distance > range * 0.92,
+      eta,
+      orbiting,
     };
   }
 
@@ -481,6 +590,8 @@ export class GameSession {
     if (current) {
       const wasOrbit = this.ship.orbiting;
       const wasStation = !!current.isStation;
+      this.scanLatched = false;
+      this.saveScanProgress();
       this.ship.clearApproach();
       this.approachActive = false;
       this.hud.toast(wasStation ? 'ATTRAZZO ANNULLATO' : wasOrbit ? 'ORBITA LASCIATA · ROTTA LIBERA' : 'AVVICINAMENTO ANNULLATO', '', 2.2);
@@ -498,6 +609,7 @@ export class GameSession {
       this.hud.toast('T · AGGANCIA UN CORPO SUL RADAR · POI R', 'warn', 2.8);
       return;
     }
+    if (!this.selectedTarget) this.setSelected(target);
     if (target.sci && !target.scanned
       && target.mesh.position.z > this.ship.pos.z + 40
       && target.mesh.position.distanceTo(this.ship.pos) > 130) {
@@ -516,7 +628,7 @@ export class GameSession {
     } else if (target.sci) {
       const entry = SCIENCE.find((s) => s.id === target.scanId);
       this.hud.toast(`ORBITA ASSISTITA · ${(entry?.title || 'CORPO SCIENTIFICO').toUpperCase()}`, 'good', 3);
-      this.say('ORION', 'Corpo scientifico agganciato. Correggo la rotta, riduco la spinta e inserisco l\'orbita stabile. In orbita tieni premuto E per il raggio di scansione.', 5, 1);
+      this.say('ORION', 'Corpo scientifico agganciato. Correggo la rotta, riduco la spinta e inserisco l\'orbita stabile. In orbita tocca E per avviare o annullare la scansione.', 5, 1);
     } else if (target.type === 'drone') {
       this.hud.toast('ORBITA ASSISTITA · DRONE SENTINELLA', 'warn', 2.8);
       this.say('ORION', 'Orbita assistita attorno al drone. Correggo la rotta e mantengo la distanza di sicurezza; F per il cannone ionico.', 5, 1);
@@ -536,6 +648,8 @@ export class GameSession {
     const entry = SCIENCE.find((s) => s.id === target.scanId);
     const title = entry?.title || 'CORPO SCIENTIFICO';
     this.recoveryTarget = target;
+    this.scanLatched = false;
+    this.saveScanProgress();
     this.ship.clearApproach();
     this.approachActive = false;
     this.ship.scanning = false;
@@ -619,69 +733,172 @@ export class GameSession {
     return { crystals: 6, materials: 10 };
   }
 
+  costText(cost) {
+    return `${cost.crystals}◈ · ${cost.materials}▰`;
+  }
+
+  repairPartialCost(cost = this.repairCost()) {
+    return {
+      crystals: Math.ceil(cost.crystals / 2),
+      materials: Math.ceil(cost.materials / 2),
+    };
+  }
+
+  /** La finestra è sicura quando non ci sono minacce imminenti. Non blocca
+   *  l'operazione: il comandante può decidere di rischiare, ma l'HUD lo dice. */
+  repairSafety() {
+    const reasons = [];
+    if (this.hazards.warning) reasons.push(this.hazards.warning.text || 'PERICOLO ATTIVO');
+    if (this.bolideNear) reasons.push('BOLIDE IN AVVICINAMENTO');
+    if (this.hazards.droneContact?.phase === 'pursuit' && this.hazards.droneContact.distance < 220) reasons.push('DRONE IN INSEGUIMENTO');
+    if (this.stormActive) reasons.push('TEMPESTA DI DETRITI');
+    if ((this.hazards.anomalyIntensity || 0) > 0.05) reasons.push('CAMPO GRAVITAZIONALE');
+    if (this.nearestDistance < 55) reasons.push('OSTACOLO TROPPO VICINO');
+    // Un solo motivo in HUD nascondeva gli effetti concorrenti: mostra la
+    // combinazione, senza allungare all'infinito il pannello touch.
+    const unique = [...new Set(reasons)].slice(0, 3);
+    return {
+      safe: unique.length === 0,
+      reasons: unique,
+      reason: unique.join(' · ') || 'FINESTRA SICURA',
+    };
+  }
+
+  /** Un'unica fotografia per HUD e comandi: costo, disponibilità, blocco, durata. */
+  repairPreview() {
+    const cost = this.repairCost();
+    const res = this.state.data.resources;
+    const maxEnergy = this.state.energyMax();
+    const energyPct = Math.min(100, Math.round((this.ship.energy / Math.max(1, maxEnergy)) * 100));
+    const fullEnergy = this.ship.energy >= maxEnergy - 0.5 && !this.ship.energyLocked;
+    const afford = this.state.canAfford(cost);
+    const hullOk = this.ship.hull < 99.5;
+    const safety = this.repairSafety();
+    let reason = '';
+    if (this.ship.hull >= 99.5) reason = 'SCAFO INTEGRO · NESSUNA RIPARAZIONE NECESSARIA';
+    else if (!fullEnergy) reason = `ENERGIA ${energyPct}% · SERVE 100% PER RIPARARE`;
+    else if (!afford.ok) {
+      const missing = Object.entries(afford.missing)
+        .map(([key, value]) => `${value} ${RESOURCE_NAMES[key] || key}`)
+        .join(' · ');
+      reason = `RISORSE INSUFFICIENTI · MANCANO ${missing}`;
+    }
+    return {
+      cost,
+      partial: this.repairPartialCost(cost),
+      resources: { crystals: res.crystals, materials: res.materials },
+      afford,
+      energyPct,
+      fullEnergy,
+      hullOk,
+      duration: this.state.repairDuration(),
+      safety,
+      canStart: hullOk && fullEnergy && afford.ok && !this.repairActive && !this.dead && !this.checkpointActive,
+      reason,
+      active: this.repairActive,
+      rate: this.repairRate,
+    };
+  }
+
+  toggleRepair() {
+    if (this.repairActive) this.cancelRepair();
+    else this.startRepair();
+  }
+
   startRepair() {
     this.repairDuration = this.state.repairDuration();
     if (!this.active || this.dead || this.checkpointActive) return;
     if (this.repairActive) {
-      this.hud.toast('RIPARAZIONE GIÀ IN CORSO', 'warn', 1.8);
+      this.cancelRepair();
       return;
     }
-    if (this.ship.hull >= 99.5) {
-      this.hud.toast('SCAFO INTEGRO · NESSUNA RIPARAZIONE NECESSARIA', '', 2.4);
-      return;
-    }
-    const maxEnergy = this.state.energyMax();
-    if (this.ship.energy < maxEnergy - 0.5) {
-      this.hud.toast(`ENERGIA AL ${Math.round((this.ship.energy / maxEnergy) * 100)}% · SERVE IL 100% PER RIPARARE`, 'warn', 3);
+    const preview = this.repairPreview();
+    if (!preview.canStart) {
+      // Su touch il pannello è un overlay: H lo apre e lo richiude, così non
+      // resta a coprire bersaglio e orbita quando la riparazione è bloccata.
+      this.repairPreviewOpen = !this.repairPreviewOpen;
+      this.hud.toast(preview.reason, 'warn', 3.6);
       this.audio.sfx('error');
       return;
     }
-    const cost = this.repairCost();
-    const afford = this.state.canAfford(cost);
-    if (!afford.ok) {
-      const missing = Object.entries(afford.missing)
-        .map(([key, value]) => `${value} ${RESOURCE_NAMES[key] || key}`)
-        .join(' · ');
-      this.hud.toast(`RISORSE INSUFFICIENTI · ${missing}`, 'warn', 3.4);
-      this.audio.sfx('error');
-      return;
-    }
-    this.state.spend(cost);
+    this.repairPreviewOpen = false;
+    this.repairCostReserved = preview.cost;
     this.repairActive = true;
     this.repairTime = this.repairDuration;
+    this.repairRate = 1;
+    this.scanLatched = false;
+    this.saveScanProgress();
     this.ship.repairing = true;
+    this.ship.scanning = false;
     this.ship.clearApproach();
     this.approachActive = false;
-    this.ship.scanning = false;
-    this.scanProgress = 0;
     this.hud.bossBanner('RIPARAZIONE IN CORSO', 2.8);
-    this.hud.toast(`NAVE VULNERABILE · COMANDI DI VOLO BLOCCATI PER ${this.repairDuration.toFixed(1).replace('.', ',')} S`, 'warn', 3.6);
-    this.say('ORION', 'Riparazione avviata, comandante. Tengo io la rotta: lei resti concentrato sullo scafo. Siamo vulnerabili fino al completamento.', 6, 2);
+    this.hud.toast(`NAVE VULNERABILE · COMANDI BLOCCATI · H PER ANNULLARE · ${this.repairDuration.toFixed(1).replace('.', ',')} S`, 'warn', 4);
+    this.say('ORION', 'Riparazione avviata, comandante. Tengo io la rotta: resti concentrato sullo scafo. Se l\'energia resta sopra il 90% il fermo è quello nominale; se scende, rallenta.', 6, 2);
     this.audio.sfx('ui');
   }
 
   updateRepair(dt) {
     if (!this.repairActive) return;
-    this.repairTime = Math.max(0, this.repairTime - dt);
+    const maxEnergy = this.state.energyMax();
+    const ratio = this.ship.energy / Math.max(1, maxEnergy);
+    // Soglia alta = tempo nominale; sotto la soglia il fermo si allunga.
+    this.repairRate = ratio >= 0.9 ? 1 : ratio >= 0.5 ? 0.72 : 0.45;
+    this.repairTime = Math.max(0, this.repairTime - dt * this.repairRate);
+    if (this.ship.energy <= 0.5 || this.ship.energyLocked) {
+      this.interruptRepair('ENERGIA ESAURITA');
+      return;
+    }
     if (this.repairTime > 0) return;
+    const cost = this.repairCostReserved || this.repairCost();
+    this.state.spend(cost);
     this.repairActive = false;
+    this.repairCostReserved = null;
+    this.repairRate = 1;
     this.ship.repairing = false;
     this.ship.hull = 100;
-    this.state.data.hull = 100;
-    this.state.save();
+    if (this.intent !== 'replay') {
+      this.state.data.hull = 100;
+      this.state.data.resumeHull = 100;
+      this.state.save();
+    }
     this.hud.bossBanner('RIPARAZIONE COMPLETATA', 2.8);
-    this.hud.toast('SCAFO RIPRISTINATO · INTEGRITÀ 100%', 'good', 3.4);
+    this.repairOutcome = { reason: 'COMPLETATA', cost, full: true, at: performance.now() };
+    this.hud.toast(`SCAFO 100% · PAGATO ${this.costText(cost)}`, 'good', 3.4);
     this.say('ORION', 'Riparazione completata. Lo scafo è di nuovo integro: può riprendere i comandi.', 5, 1);
     this.audio.sfx('checkpoint');
   }
 
-  interruptRepair() {
+  /** Chiude l'operazione e addebita solo la quota parziale concordata. */
+  settleRepair(reason, kind = 'warn') {
     if (!this.repairActive) return;
+    const cost = this.repairCostReserved || this.repairCost();
+    const partial = this.repairPartialCost(cost);
     this.repairActive = false;
+    this.repairCostReserved = null;
     this.repairTime = 0;
+    this.repairRate = 1;
     this.ship.repairing = false;
-    this.hud.toast('RIPARAZIONE INTERROTTA · RISORSE CONSUMATE', 'danger', 3.4);
-    this.say('ORION', 'Impatto durante la riparazione: operazione interrotta, comandante. Le risorse sono state consumate.', 5, 2);
+    const paid = this.state.spend(partial);
+    this.repairOutcome = {
+      reason,
+      cost: paid ? partial : this.repairPartialCost(cost),
+      full: false,
+      paid,
+      at: performance.now(),
+    };
+    this.hud.toast(`${reason} · ${paid ? `COSTO PARZIALE ${this.costText(partial)}` : 'RISORSE NON DISPONIBILI'}`, kind, 3.6);
+    this.say('ORION', paid
+      ? `Riparazione interrotta. Ho addebitato solo la quota parziale: ${partial.crystals} cristalli e ${partial.materials} materiali. Lo scafo resta danneggiato.`
+      : 'Riparazione interrotta. Le risorse non erano più disponibili: lo scafo resta danneggiato.', 5, 2);
+  }
+
+  cancelRepair() {
+    this.settleRepair('RIPARAZIONE ANNULLATA');
+  }
+
+  interruptRepair(reason = 'RIPARAZIONE INTERROTTA DA IMPATTO') {
+    this.settleRepair(reason, reason.includes('ENERGIA') ? 'warn' : 'danger');
   }
 
   fireNuke() {
@@ -740,6 +957,10 @@ export class GameSession {
       halfW: 158,
       halfH: 88,
     });
+    if (this.ship.shieldActive !== this._shieldSound) {
+      this._shieldSound = this.ship.shieldActive;
+      if (this._shieldSound) this.audio.sfx('shield');
+    }
     this.handleApproachDocking();
 
     if (this._energyLocked !== this.ship.energyLocked) {
@@ -767,6 +988,8 @@ export class GameSession {
       },
     });
 
+    this.updateBolideThreat();
+
     // Bolide più vicino ancora davanti alla nave, per l'avviso HUD.
     this.bolideNear = null;
     let bolideBest = 540;
@@ -786,6 +1009,7 @@ export class GameSession {
       onEvent: (name) => this.hazardEvent(name),
       onDamage: (hit) => this.applyDamage(hit),
     });
+    this.activeHazards = this.hazards.activeEffects?.() || [];
 
     this.weapons.update(dt, {
       ion: ctrl.ion,
@@ -841,6 +1065,30 @@ export class GameSession {
 
   updateHudOnce() { this.hud.update(0.016, this); }
 
+  /**
+   * Avviso basato sul punto di massimo avvicinamento previsto, non sulla
+   * sola distanza. Il primo avviso utile deve lasciare almeno 2 secondi di
+   * manovra: la soglia di ingaggio e' 3,2 s.
+   */
+  updateBolideThreat() {
+    const bolides = this.world.obstacles.filter((a) => a.type === 'bolide' && a.alive);
+    const threat = selectBolideThreat(bolides, this.ship);
+    if (!threat) {
+      this.bolideThreat = null;
+      return;
+    }
+    const target = threat.bolide;
+    if (!target._warningAt) {
+      target._warningAt = this.zoneTime;
+      target._warningEta = threat.eta;
+    }
+    if (!this.bolideWarningAt) {
+      this.bolideWarningAt = this.zoneTime;
+      this.bolideWarningLead = threat.eta;
+    }
+    this.bolideThreat = { ...threat, firstAt: target._warningAt, previewLead: target._warningEta };
+  }
+
   /* ---------------- collisions ---------------- */
   handleCollisions(dt) {
     const ship = this.ship;
@@ -873,7 +1121,7 @@ export class GameSession {
         if (result) this.interruptRepair();
         this.hud.damageFlash(tier);
         this.state.data.stats.collisions += 1;
-        if (result) this.state.noteDamage(result.hullDamage, this.ship.hull);
+        if (result) this.state.noteDamage(result.hullDamage, this.intent === 'replay' ? null : this.ship.hull);
         this.nearestDistance = Math.max(0, surface);
 
         if (result) {
@@ -912,7 +1160,7 @@ export class GameSession {
     this.interruptRepair();
     this.hud.damageFlash(result.tier || 'medium');
     this.state.data.stats.collisions += 1;
-    this.state.noteDamage(result.hullDamage, this.ship.hull);
+    this.state.noteDamage(result.hullDamage, this.intent === 'replay' ? null : this.ship.hull);
     this.hud.toast(`DANNO ${result.tier === 'heavy' ? 'GRAVE' : 'DA IMPATTO'} · -${Math.round(result.hullDamage || 0)} INTEGRITÀ`, 'warn', 2.2);
     if (result.destroyed) this.die();
   }
@@ -939,21 +1187,32 @@ export class GameSession {
   }
 
   /* ---------------- pickups, wrecks, scans ---------------- */
+  /** Le ricompense ricorrenti non si duplicano durante un replay. */
+  award(res = {}) {
+    if (this.intent === 'replay') return false;
+    this.state.addResources(res);
+    return true;
+  }
+
   onPickup(type, pos) {
-    this.state.addResources({ [type]: 1 });
+    const rewarded = this.award({ [type]: 1 });
     this.audio.sfx('pickup');
     this.effects.impact(pos, type === 'crystals' ? 0x5fe7ff : type === 'materials' ? 0xff9a3c : type === 'data' ? 0xb27cff : 0x55e6a5);
     if (type === 'crystals') {
       this.ship.energy = Math.min(this.state.energyMax(), this.ship.energy + 7);
       this.ship.boostCharge = Math.min(100, this.ship.boostCharge + 5);
     }
-    this.hud.toast(`+1 ${RESOURCE_NAMES[type]}`, 'good', 1.6);
+    this.hud.toast(rewarded
+      ? `+1 ${RESOURCE_NAMES[type]}`
+      : `REPLAY · ${RESOURCE_NAMES[type]} NON CONTEGGIATI`, 'good', 1.6);
   }
 
   onWreck(w) {
     const log = LOGS.find((l) => l.id === w.logId);
     const isNew = this.state.unlockLog(w.logId);
-    this.state.addResources({ crystals: 35, materials: 12, data: 4, samples: 1 });
+    // Il relitto si può visitare di nuovo, ma la ricompensa una tantum
+    // viene assegnata solo quando la registrazione è nuova.
+    if (isNew) this.state.addResources({ crystals: 35, materials: 12, data: 4, samples: 1 });
     this.audio.sfx('scanDone');
     this.hud.toast(isNew ? 'REGISTRAZIONE RECUPERATA' : 'DATI GIÀ ARCHIVIATI', 'good', 3);
     if (log) {
@@ -973,17 +1232,70 @@ export class GameSession {
     this.effects.setScanBeam(this.ship.noseWorld, target.mesh.position, 0.55 + progress * 0.45);
   }
 
+  scanKey(target) {
+    return target?.scanId || target?.mesh?.uuid || target?.name || 'scan';
+  }
+
+  /** Salva la quota raggiunta del corpo che si sta lasciando. */
+  saveScanProgress() {
+    if (this.scanObject && !this.scanObject.scanned && this.scanProgress > 0.001) {
+      this.scanProgressByTarget.set(this.scanKey(this.scanObject), this.scanProgress);
+    }
+  }
+
+  /** E/SCAN è un interruttore: avvia o annulla, senza toccare l'orbita. */
+  toggleScan() {
+    if (!this.active || this.dead || this.repairActive) return;
+    if (this.scanLatched) {
+      this.scanLatched = false;
+      this.ship.scanning = false;
+      this.saveScanProgress();
+      this.hud.toast(`SCANSIONE IN PAUSA · ${Math.round(this.scanProgress * 100)}% · ${this.key('scan')} PER RIPRENDERE`, '', 3);
+      return;
+    }
+    const target = this.ship.approachTarget?.sci
+      ? this.ship.approachTarget
+      : (this.selectedTarget?.sci ? this.selectedTarget : this.scanTarget);
+    if (!target || !target.alive) {
+      this.hud.toast(`${this.key('approach')} · ENTRA IN ORBITA PRIMA DI SCANSIONARE`, 'warn', 2.8);
+      return;
+    }
+    if (target.scanned) {
+      this.hud.toast('ANALISI GIÀ COMPLETA · NESSUN DATO DA RIPETERE', '', 2.2);
+      return;
+    }
+    if (!this.ship.orbiting || this.ship.approachTarget !== target) {
+      this.hud.toast(`ORBITA STABILE RICHIESTA · ${this.key('approach')} PER AVVICINARE`, 'warn', 2.8);
+      return;
+    }
+    if (this.ship.energyLocked) {
+      this.hud.toast('ENERGIA 0% · SCANSIONE NON DISPONIBILE', 'warn', 2.4);
+      return;
+    }
+    this.scanLatched = true;
+    this.hud.toast(`SCANSIONE AVVIATA · ${this.key('scan')} PER ANNULLARE · RESTA IN ORBITA`, 'good', 3);
+    this.audio.sfx('scan');
+  }
+
   handleScan(dt) {
     if (this.repairActive) {
       this.ship.scanning = false;
       this.scanHint = 'RIPARAZIONE IN CORSO';
-      this.scanProgress = 0;
       this.scanTarget = null;
       this.scanTitle = '';
       this.scanPhase = '';
       this.scanPrompt = false;
       this.setScanBeam(null, false);
       return;
+    }
+
+    if (this.input.consume('scan')) this.toggleScan();
+    // Boost, acceleratore o un impatto possono togliere l'orbita senza passare
+    // da R: la scansione si mette in pausa e conserva la quota.
+    if (this.scanLatched && !this.ship.orbiting) {
+      this.scanLatched = false;
+      this.ship.scanning = false;
+      this.saveScanProgress();
     }
 
     // La scansione resta legata al corpo che stiamo orbitando: T può
@@ -995,12 +1307,13 @@ export class GameSession {
     this.scanTarget = target;
 
     if (!target) {
+      this.saveScanProgress();
+      this.scanLatched = false;
       this.ship.scanning = false;
       this.scanHint = '';
       this.scanTitle = '';
       this.scanPhase = '';
       this.scanPrompt = false;
-      this.scanProgress = Math.max(0, this.scanProgress - dt * 1.5);
       this.setScanBeam(null, false);
       // Un corpo già analizzato resta orbitabile: si esce dall'orbita solo
       // con R o con i propulsori, non automaticamente a fine scansione.
@@ -1014,14 +1327,21 @@ export class GameSession {
     const entry = SCIENCE.find((s) => s.id === target.scanId);
     this.scanTitle = entry?.title || 'CORPO SCIENTIFICO';
     if (this.scanObject !== target) {
+      this.saveScanProgress();
       this.scanObject = target;
       this.scanParts = scienceFindings(entry);
-      this.scanRevealed = 0;
-      this.scanProgress = 0;
+      this.scanProgress = this.scanProgressByTarget.get(this.scanKey(target)) || 0;
+      this.scanRevealed = Math.min(
+        this.scanParts.length,
+        Math.floor(this.scanProgress * (this.scanParts.length + 0.5)),
+      );
       this.scanKind = entry?.kind || 'ANALISI SCIENTIFICA';
       // Il rapporto precedente non deve coprire la nuova analisi.
       this.scanReport = null;
       this.scanReportTimer = 0;
+      if (this.scanProgress > 0.005) {
+        this.hud.toast(`ANALISI RIPRESA · ${Math.round(this.scanProgress * 100)}% · QUOTA CONSERVATA`, 'good', 3);
+      }
     }
     const distance = target.mesh.position.distanceTo(this.ship.pos);
     const orbiting = this.ship.orbiting && this.ship.approachTarget === target;
@@ -1032,13 +1352,14 @@ export class GameSession {
     this.scanPhase = orbiting ? 'ORBITA STABILE' : closeSlow ? 'DISTANZA DI SCANSIONE' : behind ? 'CORPO SUPERATO' : 'FUORI ORBITA';
 
     if (distance > 165) {
+      this.scanLatched = false;
       this.ship.scanning = false;
-      this.scanProgress = Math.max(0, this.scanProgress - dt * 0.7);
+      this.saveScanProgress();
       this.scanHint = this.ship.approachTarget === target
         ? `AVVICINAMENTO ASSISTITO · ${(distance / 100).toFixed(1)} KM`
         : behind
-          ? 'R · MANOVRA DI RECUPERO'
-          : 'R · AVVICINAMENTO E ORBITA';
+          ? `${this.key('approach')} · MANOVRA DI RECUPERO`
+          : `${this.key('approach')} · AVVICINAMENTO E ORBITA`;
       this.hud.hint(this.ship.approachTarget === target
         ? 'Avvicinamento assistito in corso: orbita in preparazione'
         : behind
@@ -1050,9 +1371,10 @@ export class GameSession {
 
     if (!orbiting && !closeSlow) {
       const brakeKey = keyLabel(this.input.codesFor('brake')[0] || 'KeyZ');
+      this.scanLatched = false;
       this.ship.scanning = false;
-      this.scanProgress = Math.max(0, this.scanProgress - dt * 0.9);
-      this.scanHint = `R · ENTRA IN ORBITA · O RALLENTA CON ${brakeKey}`;
+      this.saveScanProgress();
+      this.scanHint = `${this.key('approach')} · ENTRA IN ORBITA · O RALLENTA CON ${brakeKey}`;
       this.hud.hint('R avvia l\'avvicinamento assistito: in orbita la scansione è stabile e continua', 2);
       this.setScanBeam(null, false);
       return;
@@ -1060,24 +1382,29 @@ export class GameSession {
 
     if (!target.scanObjectiveNotified) {
       target.scanObjectiveNotified = true;
-      this.say('BASE DI CONTROLLO', `Obiettivo scientifico a portata: ${this.scanTitle}. Mantenga l'orbita e avvii la scansione con E.`, 6, 1);
+      this.say('BASE DI CONTROLLO', `Obiettivo scientifico a portata: ${this.scanTitle}. Mantenga l'orbita e avvii o annulli la scansione con ${this.key('scan')}.`, 6, 1);
     }
 
-    const scanning = !!(this.input.scanHeld && !this.ship.energyLocked && !this.repairActive);
+    const scanning = !!(this.scanLatched && orbiting && !this.ship.energyLocked && !this.repairActive);
     this.ship.scanning = scanning;
     this.scanPhase = scanning ? 'ANALISI IN CORSO' : orbiting ? 'ORBITA STABILE' : 'PRONTO ALLA SCANSIONE';
     this.scanHint = scanning
-      ? `ANALISI IN CORSO · ${Math.round(this.scanProgress * 100)}% · RESTA IN ORBITA`
+      ? `ANALISI IN CORSO · ${Math.round(this.scanProgress * 100)}% · ${this.key('scan')} PER ANNULLARE`
       : orbiting
-        ? `ORBITA STABILE · TIENI PREMUTO E · ${Math.round(this.scanProgress * 100)}%`
-        : `TIENI PREMUTO E PER SCANSIONARE · ${Math.round(this.scanProgress * 100)}%`;
-    this.hud.hint(orbiting ? 'Orbita stabile: tieni premuto E e osserva i dati che emergono uno alla volta' : 'Tieni premuto E per completare la scansione scientifica', 2);
+        ? this.scanProgress > 0.005
+          ? `ORBITA STABILE · ${this.key('scan')} PER RIPRENDERE DAL ${Math.round(this.scanProgress * 100)}%`
+          : `ORBITA STABILE · ${this.key('scan')} PER AVVIARE · ${Math.round(this.scanProgress * 100)}%`
+        : `${this.key('scan')} PER SCANSIONARE · ${Math.round(this.scanProgress * 100)}%`;
+    this.hud.hint(orbiting
+      ? `Orbita stabile: tocca ${this.key('scan')} per avviare o annullare; la quota resta salvata`
+      : `Tocca ${this.key('scan')} per avviare la scansione scientifica`, 2);
     this.setScanBeam(target, scanning, this.scanProgress);
 
     if (scanning) {
       if (orbiting) this.ship.speed = Math.max(0, this.ship.speed - 60 * dt);
       else this.ship.speed = Math.min(this.ship.speed, this.state.maneuverSpeed() * 0.35);
       this.scanProgress = Math.min(1, this.scanProgress + dt / SCAN_DURATION);
+      this.scanProgressByTarget.set(this.scanKey(target), this.scanProgress);
       this.audio.setEngine(0.2, false, true);
       this.scanFxTimer = Math.max(0, this.scanFxTimer - dt);
       if (this.scanFxTimer <= 0) {
@@ -1096,19 +1423,25 @@ export class GameSession {
       }
       if (this.scanProgress >= 1) {
         this.scanProgress = 1;
+        this.scanProgressByTarget.delete(this.scanKey(target));
+        this.scanLatched = false;
         const scanned = this.world.completeScan(target);
         if (scanned) {
           const isNew = this.state.unlockScience(scanned.id);
-          this.state.addResources({ crystals: 45, materials: 12, data: 3, samples: 1 });
-          this.scans += 1;
+          if (isNew) {
+            this.state.addResources({ crystals: 45, materials: 12, data: 3, samples: 1 });
+            this.scans += 1;
+          }
           this.audio.sfx('scanDone');
           this.hud.toast(`SCOPERTA: ${scanned.title}`, 'good', 3.6);
-          this.hud.toast('+45 CRISTALLI · +12 MATERIALI · +3 DATI · +1 CAMPIONE', 'good', 3.4);
+          this.hud.toast(isNew
+            ? '+45 CRISTALLI · +12 MATERIALI · +3 DATI · +1 CAMPIONE'
+            : 'DATI GIÀ ARCHIVIATI · NESSUN PREMIO DUPLICATO', 'good', 3.4);
           this.say('ORION', isNew
             ? `Analisi completata, comandante {name}. ${scanned.meaning || scanned.text}`
             : `Analisi completata. I dati confermano il record già presente, {name}.`, 11, 2);
           this.hud.bossBanner('ANALISI SCIENTIFICA COMPLETATA', 2.6);
-          this.hud.toast('ORBITA MANTENUTA · R PER LASCIARE L\'ORBITA', 'good', 3.6);
+          this.hud.toast(`ORBITA MANTENUTA · ${this.key('approach')} PER LASCIARE L'ORBITA`, 'good', 3.6);
           this.setScanBeam(null, false);
           this.scanReport = {
             kind: scanned.kind,
@@ -1127,10 +1460,6 @@ export class GameSession {
         this.scanPhase = '';
         this.scanPrompt = false;
       }
-    } else if (!orbiting) {
-      // In orbita l'analisi resta congelata: uscire dall'orbita la fa
-      // regredire, così la scansione richiede davvero una sosta stabile.
-      this.scanProgress = Math.max(0, this.scanProgress - dt * 0.55);
     }
   }
 
@@ -1138,7 +1467,7 @@ export class GameSession {
     // La ricompensa del drone arriva da hazardEvent('drone-destroyed'), così
     // vale sia per il cannone ionico sia per la carica nucleare.
     if (ast.type === 'drone') return;
-    this.state.addResources({ crystals: 2, materials: 1 });
+    this.award({ crystals: 2, materials: 1 });
     this.effects.explosion(ast.mesh.position.clone(), 0.8, 0xffb066);
     if (ast.big) this.hud.toast('BERSAGLIO DISTRUTTO', 'good', 1.8);
   }
@@ -1162,12 +1491,13 @@ export class GameSession {
   }
 
   updateMidCheckpoint() {
+    if (this.intent === 'replay') return;
     if (this.zoneIdx < 0 || this.midCheckpointDone || this.checkpointActive || this.world.checkpointFired) return;
     const progress = Math.min(1, this.ship.distance / this.zone.length);
     if (progress < 0.5) return;
     this.midCheckpointDone = true;
     this.state.data.hull = this.ship.hull;
-    this.state.setMidCheckpoint(this.zoneIdx, this.ship.distance);
+    this.state.setMidCheckpoint(this.zoneIdx, this.ship.distance, this.ship.hull, this.zoneTime);
     this.ship.shield = Math.min(this.state.shieldMax(), this.ship.shield + 20);
     this.audio.sfx('checkpoint');
     this.hud.toast('CHECKPOINT INTERMEDIO · SALVATAGGIO AUTOMATICO', 'good', 3.2);
@@ -1229,7 +1559,7 @@ export class GameSession {
       { t: 38, action: 'boost', text: 'SPAZIO è la manovra evasiva: impulso breve, consuma energia.' },
       { t: 54, action: 'target', text: 'T aggancia il contatto più vicino. Il riquadro BERSAGLIO resta visibile; il radar è cliccabile anche con il mouse.' },
       { t: 70, action: 'approach', text: 'R avvicina e orbita attorno al bersaglio agganciato, qualunque corpo sia.' },
-      { t: 88, action: 'scan', text: 'In orbita tieni premuto E per l\'analisi; T cambia bersaglio senza interromperla.' },
+      { t: 88, action: 'scan', text: 'In orbita tocca E per avviare o annullare l\'analisi; T cambia bersaglio senza interromperla.' },
       { t: 106, action: 'stabilize', text: 'Nelle anomalie tieni premuto Q: lo stabilizzatore consuma energia ma corregge la rotta.' },
       { t: 124, action: 'map', text: 'M apre la mappa dettagliata. F1 riapre questo manuale in ogni momento.' },
     ];
@@ -1248,7 +1578,7 @@ export class GameSession {
     if (this.repairActive) this.objective = 'Riparazione scafo in corso — nave vulnerabile, comandi bloccati';
     else if (this.hazards.salvage) this.objective = 'Raggiungi il beacon di recupero prima che si spenga';
     else if (this.ship.orbiting && this.ship.approachTarget?.scanned) this.objective = 'Analisi completata · orbita mantenuta — R per lasciare l\'orbita';
-    else if (this.ship.orbiting && this.ship.approachTarget?.sci) this.objective = `Orbita stabile · ${this.scanTitle || 'corpo scientifico'} — tieni premuto E per scansionare`;
+    else if (this.ship.orbiting && this.ship.approachTarget?.sci) this.objective = `Orbita stabile · ${this.scanTitle || 'corpo scientifico'} — tocca E per avviare o annullare`;
     else if (this.ship.orbiting) {
       const label = this.targetLabel(this.ship.approachTarget);
       this.objective = `Orbita stabile · ${label.name} — R o impulso per uscire`;
@@ -1271,8 +1601,8 @@ export class GameSession {
     this.hud.bossBanner(plural ? `SCIAME DI ${count} BOLIDI` : 'BOLIDE IN AVVICINAMENTO', 3);
     this.hud.toast(plural ? `BOLIDI · ${count} CONTATTI · TRAIETTORIE INSTABILI` : 'BOLIDE · TRAIETTORIA INSTABILE', 'danger', 3.4);
     this.say('ORION', plural
-      ? `Allarme, comandante: ${count} bolidi incandescenti in rotta di collisione. Viaggiano insieme e correggono la traiettoria: non restare sulla stessa linea.`
-      : 'Comandante, bolide incandescente ad alta velocità. La traiettoria cambia: manovra evasiva, non tentare di calcolarla.', 6, 3);
+      ? `Attenzione, comandante: ${count} bolidi incandescenti in avvicinamento. Viaggiano insieme e correggono la traiettoria: monitora la convergenza e prepara il varco.`
+      : 'Comandante, bolide incandescente ad alta velocità. La traiettoria cambia: monitora la convergenza e prepara il varco, senza tentare di calcolarla al millimetro.', 6, 3);
     this.audio.sfx('warning');
   }
 
@@ -1308,8 +1638,9 @@ export class GameSession {
         this.hud.bossBanner('DRONE IDENTIFICATO', 2.6);
         break;
       case 'drone-destroyed':
-        this.state.addResources({ crystals: 12, materials: 6, data: 2 });
-        this.hud.toast('DRONE NEUTRALIZZATO · +12 CRISTALLI · +6 MATERIALI', 'good', 2.8);
+        this.hud.toast(this.award({ crystals: 12, materials: 6, data: 2 })
+          ? 'DRONE NEUTRALIZZATO · +12 CRISTALLI · +6 MATERIALI'
+          : 'REPLAY · DRONE NEUTRALIZZATO · NESSUN PREMIO DUPLICATO', 'good', 2.8);
         break;
       case 'drone-escape':
         this.hud.toast('IL DRONE HA PERSO LA TRACCIA', 'good', 2);
@@ -1321,14 +1652,16 @@ export class GameSession {
         this.say('ORION', 'Beacon di soccorso attivo, comandante {name}. Ha 22 secondi per raggiungerlo.', 6, 2);
         break;
       case 'salvage-success':
-        this.state.addResources({ crystals: 90, materials: 35, data: 6, samples: 3 });
+        const salvaged = this.award({ crystals: 90, materials: 35, data: 6, samples: 3 });
         this.state.addDiary({
           kind: 'event',
           title: 'Beacon di recupero raggiunto',
           text: 'Risorse recuperate dal beacon di soccorso prima dello spegnimento.',
           zone: this.zone.name,
         });
-        this.hud.toast('RECUPERO COMPLETATO · +90 CRISTALLI', 'good', 3.4);
+        this.hud.toast(salvaged
+          ? 'RECUPERO COMPLETATO · +90 CRISTALLI'
+          : 'REPLAY · RECUPERO COMPLETATO · NESSUN PREMIO DUPLICATO', 'good', 3.4);
         this.hud.bossBanner('MISSIONE SECONDARIA COMPLETATA', 2.8);
         this.say('BASE DI CONTROLLO', 'Recupero completato. Le risorse sono a bordo, comandante. Ottimo lavoro.', 4.5, 1);
         break;
@@ -1352,49 +1685,100 @@ export class GameSession {
     this.hud.setScan(false);
 
     const integrity = this.ship.hull / 100;
-    this.state.data.hull = this.ship.hull;
-    const stars = this.state.completeCheckpoint(this.zoneIdx, {
-      integrity,
-      scans: this.scans,
-      avoided: this.avoided,
-    });
-    this.state.addResources({
-      crystals: 55 + this.zoneIdx * 15,
-      materials: 20 + this.zoneIdx * 8,
-      data: 5,
-      samples: 2,
-    });
-    this.ship.refillAtCheckpoint();
-    this.state.clearMidCheckpoint();
-    this.engine.scene.fog.density = this.zone.palette.fogDensity;
-    this.flushStats();
-    this.say('BASE DI CONTROLLO', `Checkpoint raggiunto, comandante {name}. Dati di volo trasmessi alla Terra. Scudo ed energia ripristinati; lo scafo resta danneggiato e va riparato manualmente.`, 6, 2);
-
+    if (this.intent !== 'replay') this.state.data.hull = this.ship.hull;
     const isLast = this.zoneIdx >= ZONES.length - 1;
-    const payload = {
-      zoneIdx: this.zoneIdx,
-      zone: this.zone,
-      stars,
+    const replay = this.intent === 'replay';
+    const final = isLast && !replay;
+    const args = {
       integrity,
       scans: this.scans,
       avoided: this.avoided,
       distance: this.ship.distance,
       time: this.zoneTime,
-      isLast,
+      hull: this.ship.hull,
+      replay,
+      final,
+      reward: {
+        crystals: 55 + this.zoneIdx * 15,
+        materials: 20 + this.zoneIdx * 8,
+        data: 5,
+        samples: 2,
+      },
       summary: this.summary(),
     };
-
-    if (isLast) {
-      this.state.finishCampaign();
-      this.hud.hide();
-      this.callbacks.onComplete?.(payload);
-    } else {
-      this.hud.hide();
-      this.callbacks.onCheckpoint?.(payload);
+    this.checkpointCommitArgs = args;
+    const result = this.state.commitCheckpoint(this.zoneIdx, args);
+    if (!result.ok) {
+      this.checkpointSaveFailed = true;
+      this.hud.toast('CHECKPOINT NON SALVATO · PROGRESSI NON COMMITTATI', 'danger', 7);
+      this.audio.sfx('error');
+      this.callbacks.onSaveError?.(result.error);
+      this.callbacks.onCheckpoint?.({
+        zoneIdx: this.zoneIdx,
+        zone: this.zone,
+        stars: this.state.zoneStars[this.zoneIdx] || 0,
+        runStars: result.runStars || 1,
+        integrity,
+        scans: this.scans,
+        avoided: this.avoided,
+        distance: this.ship.distance,
+        time: this.zoneTime,
+        isLast,
+        replay,
+        saveError: true,
+        summary: this.summary(),
+      });
+      return;
     }
+    this.finishCheckpointCommit(result, args);
+  }
+
+  finishCheckpointCommit(result, args) {
+    this.checkpointSaveFailed = false;
+    this.checkpointCommitArgs = null;
+    this.ship.refillAtCheckpoint();
+    this.engine.scene.fog.density = this.zone.palette.fogDensity;
+    this.say('BASE DI CONTROLLO', `Checkpoint raggiunto, comandante {name}. Dati di volo trasmessi alla Terra. Scudo ed energia ripristinati; lo scafo resta danneggiato e va riparato manualmente.`, 6, 2);
+
+    const payload = {
+      zoneIdx: this.zoneIdx,
+      zone: this.zone,
+      stars: result.stars,
+      runStars: result.runStars,
+      integrity: args.integrity,
+      scans: args.scans,
+      avoided: args.avoided,
+      distance: args.distance,
+      time: args.time,
+      bestTime: result.bestTime,
+      newTimeRecord: result.newTimeRecord,
+      isLast: this.zoneIdx >= ZONES.length - 1,
+      replay: result.replay,
+      final: result.final,
+      reward: result.reward,
+      alreadyRewarded: result.alreadyClaimed,
+      summary: result.summary,
+    };
+    this.hud.hide();
+    if (result.final) this.callbacks.onComplete?.(payload);
+    else this.callbacks.onCheckpoint?.(payload);
+  }
+
+  retryCheckpointSave() {
+    if (!this.checkpointSaveFailed || !this.checkpointCommitArgs) return false;
+    const args = this.checkpointCommitArgs;
+    const result = this.state.commitCheckpoint(this.zoneIdx, args);
+    if (!result.ok) {
+      this.hud.toast('SALVATAGGIO ANCORA NON RIUSCITO · NESSUN PROGRESSO SCRITTO', 'danger', 7);
+      this.callbacks.onSaveError?.(result.error);
+      return false;
+    }
+    this.finishCheckpointCommit(result, args);
+    return true;
   }
 
   continueFromCheckpoint() {
+    if (this.intent === 'replay') return;
     if (this.zoneIdx >= ZONES.length - 1) return;
     this.checkpointActive = false;
     this.start(this.zoneIdx + 1);

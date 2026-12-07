@@ -67,10 +67,10 @@ export const ZONES = [
       text: 'La stazione Alpha è un guscio silenzioso. I log indicano che l\'equipaggio è rientrato nel 2159. Qualcuno ha lasciato un messaggio nella camera di decompressione.',
     },
     intro: [
-      { at: 0.02, speaker: 'BASE DI CONTROLLO', text: '{name}, il prossimo checkpoint è a circa 60 chilometri. I nostri sensori rilevano una concentrazione anomala di asteroidi.' },
+      { at: 0.02, speaker: 'BASE DI CONTROLLO', text: '{name}, la telemetria fissa il prossimo checkpoint a 125 chilometri. I nostri sensori rilevano una concentrazione anomala di asteroidi.' },
       { at: 0.14, speaker: 'ORION', text: 'Rilevo rocce di massa elevata. Il cannone ionizzante (F) può aprirsi un varco, ma consuma energia. Il reattore si ricarica lentamente.' },
       { at: 0.4, speaker: 'BASE DI CONTROLLO', text: 'Abbiamo lanciato la sonda Lyra nel 2098 e abbiamo perso le sue trasmissioni nel 2104, da queste parti. Se trova qualcosa, {name}, lo registri.' },
-      { at: 0.7, speaker: 'ORION', text: 'Checkpoint Alpha a 18 chilometri. Sensori al massimo.' },
+      { at: 0.7, speaker: 'ORION', text: 'Checkpoint Alpha a 37 chilometri. Sensori al massimo.' },
     ],
   },
   {
@@ -264,7 +264,7 @@ export const TUTORIAL = [
   { key: 'move', text: 'A / D — manovra laterale · W / S — salita e discesa' },
   { key: 'throttle', text: 'SHIFT — accelera · Z / B — rallenta · SPAZIO — impulso' },
   { key: 'boost', text: 'L\'impulso consuma energia. Si ricarica con i cristalli e nel tempo.' },
-  { key: 'scan', text: 'Avvicinati a un asteroide scientifico, rallenta e tieni premuto E. Se lo superi, R esegue la manovra di recupero' },
+  { key: 'scan', text: 'Avvicinati a un asteroide scientifico, entra in orbita e tocca E per avviare o annullare. Se lo superi, R esegue la manovra di recupero' },
   { key: 'ion', text: 'F — cannone ionizzante · G — carica nucleare (munizioni limitate)' },
   { key: 'shield', text: 'X — scudo di emergenza · C — visuale cockpit · M — mappa' },
 ];
@@ -359,7 +359,7 @@ export const LOGS = [
   { id: 'log_helios1', kind: 'REGISTRAZIONE · HELIOS-9', title: 'Comandante R. Vega — 2141', text: '"Il segnale non è un\'eco. Si ripete con precisione assoluta. Chiunque l\'abbia costruito sapeva che avremmo ascoltato. Sa che stiamo arrivando. Forse è per questo che ci ha chiamati."' },
   { id: 'log_helios2', kind: 'REGISTRAZIONE · HELIOS-9', title: 'Pilota M. Osei — 2141', text: '"Non è una stazione. È una porta. E dall\'altra parte c\'è qualcosa che... aspetta. Non ho paura. Ho paura di quello che dirò alla Terra."' },
   { id: 'log_lyra', kind: 'TRASMISSIONE · SONDA LYRA', title: 'Frammento — 2098', text: '"...sequenza riconosciuta. Origine artificiale. Trasmetto coordinate. La struttura risponde alla nostra presenza. Non siamo soli. Non lo siamo mai stati."' },
-  { id: 'log_alpha', kind: 'REGISTRAZIONE · ALPHA', title: 'Dott.ssa L. Moreau — 2159', text: '"Abbiamo evacuato Alpha perché il segnale stava cambiando. Non era più diretto verso la Terra. Ora punta verso Giove. Qualunque cosa sia, si sta preparando."' },
+  { id: 'log_alpha', kind: 'REGISTRAZIONE · ALPHA', title: 'Dott.ssa L. Moreau — 2159', text: '"Abbiamo evacuato Alpha perché il segnale stava cambiando. Non era più diretto verso la Terra: passava per Giove. Non era una deviazione naturale. Qualunque cosa sia, si stava preparando."' },
   { id: 'log_orion', kind: 'MEMORIA DI BORDO · ORION', title: 'Nota privata — 2167', text: '"Comandante, se sta leggendo questa nota, la missione è giunta al termine. Le ho mentito su una cosa sola: la mia voce non arriva dalla Terra da tre settimane. La sto generando io, per non lasciarla solo."' },
   { id: 'log_beacon', kind: 'TRADUZIONE · SEGNALE', title: 'Messaggio decodificato', text: '"Chi ascolta, è atteso. Chi arriva, scelga. La distanza non protegge nessuno. Il secondo segnale verrà quando sarete pronti."' },
 ];
@@ -373,22 +373,22 @@ export const ENDING = {
   ],
   discovery: [
     'La struttura era più antica del Sistema Solare. Una corona di materia e luce, incastonata nel cuore di un asteroide cavo.',
-    'Non era una stazione. Era un faro. E da sempre, pazientemente, indicava la Terra.',
+    'Non era una stazione. Era un faro. Per secoli aveva indicato la Terra; quando la nave è arrivata, il fascio si è allargato fino a includere anche noi.',
   ],
   story: [
     'Le comunicazioni con la Terra iniziarono improvvisamente a interrompersi.',
     'Orion restò in silenzio per dodici secondi. Poi parlò con una voce che {name} non aveva mai sentito.',
     '"Non siamo i primi. Ma potremmo essere i primi a scegliere."',
-    'Nella fascia, oltre Giove, un secondo segnale si accese.',
+    'Nella fascia, oltre Giove, un secondo segnale rispose.',
   ],
   finale: [
-    'Il segnale non era un messaggio. Era un invito.',
+    'Il segnale era un messaggio. Non una richiesta d\'aiuto: un invito indirizzato alla Terra.',
     'Una nuova missione sarebbe stata inevitabile.',
   ],
   radio: [
     { speaker: 'BASE DI CONTROLLO', text: '{name}... il segnale... risponda... vi prego...' },
     { speaker: 'ORION', text: 'Comandante {name}, la struttura ha smesso di trasmettere. Ma c\'è qualcos\'altro. Più lontano. E sa il suo nome.' },
-    { speaker: 'BASE DI CONTROLLO', text: '{name}, se mi riceve... la missione non è finita.' },
+    { speaker: 'BASE DI CONTROLLO', text: '{name}, se mi riceve... la missione non è finita. La Terra aspetta una risposta.' },
   ],
 };
 
@@ -402,7 +402,7 @@ export const CONTROLS_PC = [
   ['F', 'cannone ionizzante'],
   ['G', 'carica nucleare'],
   ['X', 'scudo di emergenza'],
-  ['E', 'scansione scientifica (tieni premuto) · R recupera un corpo superato'],
+  ['E', 'scansione scientifica (tocca per avviare/annullare) · R recupera un corpo superato'],
   ['H', 'riparazione scafo (manuale, energia 100%, risorse)'],
   ['C', 'visualizza cockpit'],
   ['M', 'mappa missione'],

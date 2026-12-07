@@ -68,6 +68,9 @@ export function narrativeSnapshot(state) {
     avoided: data.stats?.avoided || 0,
     collisions: data.stats?.collisions || 0,
     time: data.stats?.time || 0,
+    // La distanza è già in chilometri: la telemetria la incrementa a ogni
+    // passo e i testi non devono più inventare valori fissi.
+    distanceKm: Math.max(0, Math.round(data.stats?.distance || 0)),
     hull: data.hull ?? 100,
     anomalies: n.anomalies || 0,
     orbits: n.orbits || 0,
@@ -130,7 +133,9 @@ export function discoveryBeats(snap) {
     beats.push('La scansione dell\'anomalia ha prodotto un risultato insolito. Non riesco ancora a ricondurlo a un fenomeno naturale conosciuto. Ho conservato i dati per ulteriori verifiche.');
   }
 
-  return beats.slice(0, 3);
+  // Non tagliare a tre righe: con una scoperta e una registrazione il
+  // commento sui danni o sulle anomalie finirebbe sempre fuori dal briefing.
+  return beats.slice(0, 5);
 }
 
 /* =========================================================
@@ -209,7 +214,7 @@ const BRIEFING_SCRIPTS = [
     { section: 'RIEPILOGO', text: 'Abbiamo raggiunto il Faro. La struttura è molto più grande di quanto avessimo previsto. Le analisi indicano una costruzione artificiale inserita all\'interno di un asteroide cavo. La sua origine non è compatibile con le cronologie conosciute.' },
     { section: 'SCOPERTE', dynamic: true },
     { section: 'ANOMALIE', text: 'La struttura sembra essere più antica del sistema solare. Non sembra una stazione militare. Non sembra un\'arma. Non sembra progettata per essere utilizzata da una civiltà secondo i nostri parametri. Eppure è stata costruita.' },
-    { section: 'STORIA', text: 'Ho analizzato il segnale. Non punta verso Giove. Punta verso la Terra.' },
+    { section: 'STORIA', text: 'Ho analizzato il segnale. La portante primaria non punta più verso Giove: è tornata a indicare la Terra. Il destinatario è la Terra, comandante. La struttura ci ha seguiti fin qui.' },
     { section: 'STORIA', text: 'Comandante, c\'è qualcosa che devo comunicarle. Negli ultimi giorni ho rilevato alcune incongruenze nei miei registri interni. La mia voce... le mie comunicazioni... non provengono tutte dalla base. Alcune sono state generate direttamente dai sistemi di bordo. Non riesco a stabilire perché. Non posso neppure garantire che tutte le informazioni che ho fornito durante la missione fossero complete.' },
     { section: 'ANOMALIE', text: 'Mi dispiace, comandante. Non siamo i primi ad arrivare qui. Ma potremmo essere i primi a scegliere.' },
     { section: 'SETTORE SUCCESSIVO', text: 'Il Faro ha smesso di trasmettere. La struttura resta visibile davanti a noi.' },
@@ -223,12 +228,22 @@ export function buildBriefing(chapter, snap) {
   const idx = Math.max(0, Math.min(5, chapter - 1));
   const script = BRIEFING_SCRIPTS[idx];
   const beats = [];
+  let telemetryAdded = false;
   for (const line of script) {
     if (line.dynamic) {
       discoveryBeats(snap).forEach((text) => beats.push({
         speaker: 'ORION', text, section: 'SCOPERTE', dynamic: true,
       }));
       continue;
+    }
+    if (!telemetryAdded && line.section === 'RIEPILOGO') {
+      const km = Math.max(0, Math.round(snap.distanceKm || 0));
+      beats.push({
+        speaker: 'ORION',
+        section: 'RIEPILOGO',
+        text: `Telemetria di volo: ${km} chilometri percorsi dall'inizio della missione. ${snap.scienceCount || 0} scoperte e ${snap.logsCount || 0} registrazioni archiviate.`,
+      });
+      telemetryAdded = true;
     }
     beats.push({ speaker: 'ORION', text: line.text, section: line.section });
   }
@@ -546,6 +561,14 @@ export function finaleVariants(snap) {
     });
   }
 
+  const asked = snap.questionsAsked || [];
+  if (asked.length >= 3) {
+    out.push({
+      speaker: 'ORION',
+      text: `Comandante, le ${asked.length} domande che mi ha posto durante la missione hanno orientato anche le mie priorità. Le risposte che le ho dato restano negli archivi, con i loro limiti.`,
+    });
+  }
+
   return out;
 }
 
@@ -571,4 +594,5 @@ export const COMMAND_CONSOLES = [
   { id: 'science', label: 'TERMINALE SCIENTIFICO', hint: 'Scansioni e anomalie' },
   { id: 'diary', label: 'DIARIO DI MISSIONE', hint: 'Cronologia vissuta' },
   { id: 'orion', label: 'TERMINALE ORION', hint: 'Domande e risposte' },
+  { id: 'ghost', label: 'TERMINALE 02', hint: 'Accesso non registrato · solo capitolo 6' },
 ];

@@ -17,18 +17,21 @@ export class HUD {
       'comms-from', 'comms-text', 'toasts', 'warnings', 'hud-hint',
       'boss-banner', 'boss-title', 'cockpit-frame',
       'cpf-zone', 'cpf-speed', 'cpf-target', 'cpf-shield', 'cpf-hull', 'cpf-energy',
-      'cpf-alert', 'vignette', 'touch',
+      'cpf-alert', 'vignette', 'touch', 'touch-context',
       'damage-state', 'sensor-panel', 'sensor-text', 'sensor-phase',
-      'anomaly-panel', 'anomaly-bar', 'anomaly-val', 'anomaly-state',
+      'anomaly-panel', 'anomaly-bar', 'anomaly-val', 'anomaly-state', 'anomaly-cost',
       'tutorial-guide', 'tutorial-key', 'tutorial-text', 'tutorial-keys', 'scan-fill',
       'scan-title', 'scan-hint', 'scan-phase', 'scan-pct',
-      'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint',
-      'repair-panel', 'rp-fill', 'rp-pct', 'rp-state', 'energy-lock',
+      'target-panel', 'tp-kind', 'tp-name', 'tp-dist', 'tp-hint', 'tp-range', 'tp-eta',
+      'tp-orbit', 'tp-orbit-label', 'tp-orbit-state', 'tp-orbit-name', 'tp-orbit-action',
+      'repair-panel', 'rp-fill', 'rp-pct', 'rp-state', 'rp-reason', 'rp-cost', 'rp-have', 'rp-time', 'energy-lock',
+      'rp-title', 'rp-e',
       'scan-analysis', 'sa-kind', 'sa-title', 'sa-pct', 'sa-findings', 'sa-meaning', 'sa-state',
-      'maneuver-overlay', 'maneuver-sub',
+      'maneuver-overlay', 'maneuver-sub', 'boost-state', 'touch-context-key',
     ];
     ids.forEach((id) => { this.el[id] = document.getElementById(id); });
     this.radarCtx = this.el.radar?.getContext('2d') || null;
+    this.profile = { dom: 0, radar: 0 };
     this.el.radar?.addEventListener('pointerdown', (ev) => {
       const session = this.lastSession;
       if (!session) return;
@@ -43,7 +46,12 @@ export class HUD {
       const k = 82 / range;
       const ship = session.ship;
       let best = null;
-      let bestD = 20;
+      // Il radar è disegnato a 180 unità ma sullo schermo può essere molto
+      // più piccolo: la tolleranza va espressa in pixel CSS, non in unità
+      // del canvas, altrimenti su touch i contatti al bordo sono intoccabili.
+      const cssScale = 180 / Math.max(1, r.width);
+      const touch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+      let bestD = (touch ? 30 : 24) * cssScale;
       for (const t of session.radarTargets()) {
         let dx = (t.mesh.position.x - ship.pos.x) * k;
         let dy = (t.mesh.position.z - ship.pos.z) * k;
@@ -285,7 +293,7 @@ export class HUD {
     panel.classList.toggle('danger', contact.phase === 'pursuit');
   }
 
-  setAnomaly(intensity, stabilizing = false) {
+  setAnomaly(intensity, stabilizing = false, costKey = 'Q') {
     const panel = this.el['anomaly-panel'];
     if (!panel) return;
     const active = intensity > 0.02;
@@ -294,7 +302,12 @@ export class HUD {
     panel.classList.toggle('stabilized', stabilizing);
     this.el['anomaly-bar'].style.width = `${Math.round(intensity * 100)}%`;
     this.el['anomaly-val'].textContent = `${Math.round(intensity * 100)}%`;
-    this.el['anomaly-state'].textContent = stabilizing ? 'STABILIZZATORE ATTIVO' : 'CAMPO INSTABILE · Q PER STABILIZZARE';
+    this.el['anomaly-state'].textContent = stabilizing
+      ? 'STABILIZZATORE ATTIVO'
+      : `CAMPO INSTABILE · ${costKey} PER STABILIZZARE`;
+    if (this.el['anomaly-cost']) {
+      this.el['anomaly-cost'].textContent = `${costKey} · -18 ENERGIA/s${stabilizing ? ' · IN USO' : ''}`;
+    }
   }
 
   setTutorialAction(codes, text) {
@@ -321,6 +334,207 @@ export class HUD {
     this.el.vignette?.classList.toggle('boost', !!on);
   }
 
+  formatEta(seconds) {
+    if (seconds == null || !Number.isFinite(seconds)) return 'ETA —';
+    const total = Math.max(0, Math.round(seconds));
+    if (total < 1) return 'ETA 0 s';
+    if (total < 60) return `ETA ${total} s`;
+    return `ETA ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  }
+
+  updateTargetPanel(session) {
+    const info = session.targetInfo?.();
+    const orbit = session.ship.approachTarget;
+    const scanTarget = session.scanTarget;
+    const panel = this.el['target-panel'];
+    if (!panel) return;
+    if (!info && !orbit && !scanTarget) {
+      panel.classList.add('hidden');
+      return;
+    }
+    panel.classList.remove('hidden');
+    panel.classList.toggle('locked', !!info);
+    if (info) {
+      if (this.el['tp-kind']) this.el['tp-kind'].textContent = info.kind;
+      if (this.el['tp-name']) this.el['tp-name'].textContent = info.name;
+      if (this.el['tp-dist']) {
+        this.el['tp-dist'].textContent = info.distance < 1000
+          ? `${Math.round(info.distance)} U`
+          : `${(info.distance / 100).toFixed(1)} KM`;
+      }
+      if (this.el['tp-hint']) this.el['tp-hint'].textContent = info.action;
+      if (this.el['tp-range']) {
+        this.el['tp-range'].textContent = info.orbiting
+          ? 'IN ORBITA'
+          : info.atEdge
+            ? 'BORDO RADAR · FUORI PORTATA'
+            : info.nearEdge ? 'AL BORDO PORTATA' : 'ENTRO PORTATA';
+      }
+      if (this.el['tp-eta']) this.el['tp-eta'].textContent = info.orbiting ? 'ETA 0 s' : this.formatEta(info.eta);
+    } else {
+      if (this.el['tp-kind']) this.el['tp-kind'].textContent = 'NESSUN CONTATTO';
+      if (this.el['tp-name']) this.el['tp-name'].textContent = orbit ? 'Orbita attiva' : '—';
+      if (this.el['tp-dist']) this.el['tp-dist'].textContent = '—';
+      if (this.el['tp-range']) this.el['tp-range'].textContent = '—';
+      if (this.el['tp-eta']) this.el['tp-eta'].textContent = '—';
+      if (this.el['tp-hint']) this.el['tp-hint'].textContent = `${session.key('target')} · AGGANCIA`;
+    }
+
+    const orbitBox = this.el['tp-orbit'];
+    if (orbitBox) {
+      const body = orbit || scanTarget;
+      orbitBox.classList.toggle('hidden', !body);
+      if (body) {
+        const label = session.targetLabel(body);
+        const orbiting = !!orbit && session.ship.orbiting;
+        const isOrbitBody = !!orbit && body === orbit;
+        if (this.el['tp-orbit-label']) this.el['tp-orbit-label'].textContent = isOrbitBody ? 'CORPO ORBITATO' : 'PROSSIMO E';
+        if (this.el['tp-orbit-state']) {
+          this.el['tp-orbit-state'].textContent = isOrbitBody
+            ? (orbiting ? 'ORBITA STABILE' : 'AVVICINAMENTO')
+            : session.scanPrompt ? 'A PORTATA' : 'FUORI PORTATA · R';
+        }
+        if (this.el['tp-orbit-name']) this.el['tp-orbit-name'].textContent = label.name;
+        if (this.el['tp-orbit-action']) {
+          const scanKey = session.key('scan');
+          const approachKey = session.key('approach');
+          if (isOrbitBody && body.sci && !body.scanned) {
+            this.el['tp-orbit-action'].textContent = session.scanLatched
+              ? `${scanKey} · ANNULLA`
+              : `${scanKey} → ${session.scanProgress > 0.005 ? `RIPRENDI ${Math.round(session.scanProgress * 100)}%` : 'SCANSIONA'}`;
+          } else if (isOrbitBody && body.sci && body.scanned) {
+            this.el['tp-orbit-action'].textContent = `${approachKey} · ESCI · ${scanKey} —`;
+          } else if (isOrbitBody) {
+            this.el['tp-orbit-action'].textContent = `${approachKey} · ESCI · ${scanKey} —`;
+          } else {
+            this.el['tp-orbit-action'].textContent = `${approachKey} → AVVICINA · ${scanKey} DOPO`;
+          }
+        }
+      }
+    }
+  }
+
+  updateRepairPanel(session, hullPct) {
+    const panel = this.el['repair-panel'];
+    if (!panel) return;
+    const preview = session.repairPreview();
+    const active = session.repairActive;
+    // Durante una scansione il pannello sinistro è occupato dall'analisi:
+    // la riparazione non è disponibile e non deve sovrapporsi.
+    const scanBusy = !active && (!!session.scanReport || session.ship.scanning);
+    const overlay = document.body.classList.contains('touch-device')
+      && window.matchMedia?.('(max-width: 700px) and (orientation: portrait)').matches;
+    const show = (active || (preview.hullOk && (!overlay || session.repairPreviewOpen))) && !scanBusy;
+    panel.classList.toggle('hidden', !show);
+    panel.classList.toggle('blocked', !active && !preview.canStart);
+    panel.classList.toggle('active', active);
+    if (!show) return;
+
+    const pct = active
+      ? Math.round((1 - session.repairTime / Math.max(0.1, session.repairDuration)) * 100)
+      : hullPct;
+    if (this.el['rp-pct']) this.el['rp-pct'].textContent = active ? `${pct}%` : `SCAFO ${pct}%`;
+    if (this.el['rp-title']) this.el['rp-title'].textContent = `RIPARAZIONE SCAFO · ${session.key('repair')}`;
+    if (this.el['rp-fill']) this.el['rp-fill'].style.width = `${active ? pct : 0}%`;
+    if (this.el['rp-cost']) this.el['rp-cost'].textContent = `${preview.cost.crystals}◈ · ${preview.cost.materials}▰ · A CONCLUSIONE`;
+    if (this.el['rp-have']) this.el['rp-have'].textContent = `${preview.resources.crystals}◈ · ${preview.resources.materials}▰`;
+    if (this.el['rp-e']) {
+      const body = session.ship.approachTarget || session.scanTarget;
+      this.el['rp-e'].textContent = body
+        ? `${session.key('scan')} → ${session.targetLabel(body).name}`
+        : `${session.key('scan')} → NESSUN CORPO`;
+    }
+    if (this.el['rp-time']) {
+      const rate = active ? Math.round(session.repairRate * 100) : 100;
+      this.el['rp-time'].textContent = `${preview.duration.toFixed(1).replace('.', ',')} s · ENERGIA ${preview.energyPct}%${active ? ` · RITMO ${rate}%` : ''}`;
+    }
+    if (this.el['rp-reason']) {
+      const outcome = session.repairOutcome;
+      const last = !active && outcome && performance.now() - outcome.at < 9000
+        ? ` · ULTIMO: ${outcome.full ? 'PIENO' : 'PARZIALE'} ${outcome.cost.crystals}◈·${outcome.cost.materials}▰`
+        : '';
+      this.el['rp-reason'].textContent = (active
+        ? (preview.safety.safe
+          ? `FINESTRA SICURA · ${preview.energyPct >= 90 ? 'ENERGIA ≥ 90% = TEMPO PIENO' : `ENERGIA ${preview.energyPct}% · RITMO ${Math.round(session.repairRate * 100)}%`}`
+          : `RISCHIO · ${preview.safety.reason}`)
+        : (preview.reason || preview.safety.reason)) + last;
+    }
+    if (this.el['rp-state']) {
+      if (active) this.el['rp-state'].textContent = `${session.key('repair')} · ANNULLA · COSTO PARZIALE ${preview.partial.crystals}◈·${preview.partial.materials}▰`;
+      else if (preview.canStart) this.el['rp-state'].textContent = `${session.key('repair')} · RIPARA · PAGO A CONCLUSIONE`;
+      else this.el['rp-state'].textContent = `BLOCCATA · ${preview.reason}`;
+    }
+  }
+
+  /**
+   * Un solo tasto contestuale sul touch: segue il ciclo operativo del corpo
+   * agganciato (avvicina → scansiona/annulla → esci), altrimenti aggancia.
+   * La riparazione vive nel suo pannello e nel foglio ALTRI.
+   */
+  updateTouchContext(session) {
+    const btn = this.el['touch-context'];
+    if (!btn) return;
+    const ship = session.ship;
+    let context = 'target';
+    let label = 'TARGET';
+    let title = 'Aggancia il prossimo contatto (T)';
+    let action = 'target';
+    if (session.repairActive) {
+      context = 'repair-cancel';
+      label = 'ANNULLA';
+      action = 'repair';
+      title = `Annulla riparazione (${session.key('repair')}) · costo parziale`;
+    } else if (ship.orbiting) {
+      const orbit = ship.approachTarget;
+      if (orbit?.sci && !orbit.scanned) {
+        context = 'scan';
+        action = 'scan';
+        if (session.scanLatched) {
+          label = 'ANNULLA';
+          title = `Annulla la scansione (${session.key('scan')}) · l'orbita resta stabile`;
+        } else if (session.scanProgress > 0.005) {
+          label = 'RIPRENDI';
+          title = `Riprendi dal ${Math.round(session.scanProgress * 100)}% (${session.key('scan')})`;
+        } else {
+          label = 'SCANSIONA';
+          title = `Avvia la scansione (${session.key('scan')}) · l'orbita resta stabile`;
+        }
+      } else {
+        context = 'exit';
+        action = 'approach';
+        label = 'ESCI';
+        title = `Esci dall'orbita (${session.key('approach')})`;
+      }
+    } else if (session.approachActive || ship.approachTarget) {
+      context = 'approach-cancel';
+      action = 'approach';
+      label = 'ANNULLA';
+      title = `Annulla l'avvicinamento (${session.key('approach')})`;
+    } else {
+      const info = session.targetInfo?.();
+      const bolide = session.selectedTarget?.type === 'bolide';
+      if (info && !bolide) {
+        context = 'approach';
+        action = 'approach';
+        label = 'AVVICINA';
+        title = info.action || `Avvicina e orbita (${session.key('approach')})`;
+      } else {
+        context = 'target';
+        action = 'target';
+        title = `Aggancia il prossimo contatto (${session.key('target')})`;
+      }
+    }
+    if (btn.dataset.context !== context) btn.dataset.context = context;
+    if (btn.dataset.primary !== action) btn.dataset.primary = action;
+    const span = btn.querySelector('span');
+    if (span && span.textContent !== label) span.textContent = label;
+    const key = this.el['touch-context-key'];
+    const keyText = session.key(action);
+    if (key && key.textContent !== keyText) key.textContent = keyText;
+    if (btn.title !== title) btn.title = title;
+    if (btn.getAttribute('aria-label') !== title) btn.setAttribute('aria-label', title);
+  }
+
   setTargetScreen(visible, x, y, label, isNuke) {
     const r = this.el.reticle;
     if (!r) return;
@@ -338,7 +552,7 @@ export class HUD {
     p.classList.toggle('hidden', !visible);
     if (visible) {
       const b = this.el['scan-hint'];
-      if (b) b.innerHTML = hint || `RALLENTA E TIENI PREMUTO <em>E</em> · ${Math.round(progress * 100)}%`;
+      if (b) b.innerHTML = hint || `TOCCA <em>E</em> PER AVVIARE O ANNULLARE · ${Math.round(progress * 100)}%`;
       if (this.el['scan-title']) this.el['scan-title'].textContent = title || 'OGGETTO SCIENTIFICO';
       if (this.el['scan-phase']) this.el['scan-phase'].textContent = phase || '';
       if (this.el['scan-pct']) this.el['scan-pct'].textContent = `${Math.round(progress * 100)}%`;
@@ -355,7 +569,11 @@ export class HUD {
     const report = session.scanReport;
     const target = session.scanTarget;
     const live = !!target && !target.scanned && session.scanPrompt !== false;
-    const show = !!report || (live && (session.ship.scanning || session.scanProgress > 0.005));
+    // Se lo scafo è danneggiato e la scansione è in pausa, lascio il pannello
+    // riparazione in primo piano: la quota resta visibile nel bersaglio/orbita.
+    const show = !session.repairActive
+      && (!!report || (live && (session.ship.scanning
+        || (session.ship.hull >= 99.5 && session.scanProgress > 0.005))));
     panel.classList.toggle('hidden', !show);
     if (!show) { this._scanAnalysisSig = null; return; }
 
@@ -386,14 +604,17 @@ export class HUD {
     this.el['sa-state'].textContent = report
       ? (orbiting ? 'ANALISI COMPLETA · ORBITA MANTENUTA' : 'ANALISI COMPLETA · R PER ORBITARE')
       : session.ship.scanning
-        ? 'RAGGIO VERDE ATTIVO · RESTA IN ORBITA'
+        ? `RAGGIO ATTIVO · ${session.key('scan')} PER ANNULLARE · ORBITA STABILE`
         : session.ship.orbiting
-          ? 'ORBITA STABILE · TIENI PREMUTO E'
-          : 'AVVICINATI E TIENI PREMUTO E';
+          ? session.scanProgress > 0.005
+            ? `IN PAUSA · ${session.key('scan')} PER RIPRENDERE DAL ${Math.round(session.scanProgress * 100)}%`
+            : `ORBITA STABILE · ${session.key('scan')} PER AVVIARE`
+          : `AVVICINATI E PREMI ${session.key('scan')}`;
     panel.classList.toggle('report', !!report);
   }
 
   update(dt, session) {
+    const profileStart = performance.now();
     const e = this.el;
     const ship = session.ship;
     const st = session.state;
@@ -439,17 +660,7 @@ export class HUD {
     const nukes = Math.max(0, ship.nukes);
     if (this.cache.nukes !== nukes) { e['val-nuke'].textContent = nukes; this.cache.nukes = nukes; }
 
-    const repairPct = session.repairActive
-      ? Math.round((1 - session.repairTime / session.repairDuration) * 100)
-      : 0;
-    if (this.el['repair-panel']) {
-      this.el['repair-panel'].classList.toggle('hidden', !session.repairActive);
-      if (session.repairActive) {
-        if (this.el['rp-fill']) this.el['rp-fill'].style.width = `${repairPct}%`;
-        if (this.el['rp-pct']) this.el['rp-pct'].textContent = `${repairPct}%`;
-        if (this.el['rp-state']) this.el['rp-state'].textContent = 'COMANDI BLOCCATI · NAVE VULNERABILE';
-      }
-    }
+    this.updateRepairPanel(session, hullPct);
     this.el['energy-lock']?.classList.toggle('hidden', !ship.energyLocked);
 
     e['hud-speed'].textContent = ship.speedDisplay;
@@ -461,16 +672,22 @@ export class HUD {
         : session.approachActive
           ? 'AVVICINAMENTO ASSISTITO'
           : ship.boosting
-            ? 'EMERGENZA · IMPULSO'
+            ? 'IMPULSO EVASIVO'
             : ship.mode === 'repair'
               ? 'RIPARAZIONE'
-              : ship.energyLocked
+              : ship.emergency
+                ? 'EMERGENZA · SPINTA MASSIMA'
+                : ship.energyLocked
                 ? 'ENERGIA IN RICARICA'
                 : ship.mode === 'maneuver'
                   ? 'MANOVRA'
-                  : ship.mode === 'emergency'
-                    ? 'EMERGENZA'
-                    : 'CROCIERA';
+                  : 'CROCIERA';
+    if (e['boost-state']) {
+      e['boost-state'].textContent = ship.boosting
+        ? 'IMPULSO EVASIVO'
+        : ship.emergency ? 'EMERGENZA · SPINTA' : 'IMPULSO PRONTO';
+      e['boost-state'].dataset.state = ship.boosting ? 'boost' : ship.emergency ? 'emergency' : 'ready';
+    }
 
     e['res-crystals'].textContent = st.data.resources.crystals;
     e['res-materials'].textContent = st.data.resources.materials;
@@ -501,39 +718,46 @@ export class HUD {
       this.setScan(false);
     }
 
-    // contatto selezionato (radar o T) con azioni disponibili
-    const info = session.targetInfo?.();
-    if (!info) {
-      this.el['target-panel']?.classList.add('hidden');
-    } else {
-      this.el['target-panel']?.classList.remove('hidden');
-      this.el['target-panel']?.classList.add('locked');
-      if (this.el['tp-kind']) this.el['tp-kind'].textContent = info.kind;
-      if (this.el['tp-name']) this.el['tp-name'].textContent = info.name;
-      if (this.el['tp-dist']) {
-        this.el['tp-dist'].textContent = info.distance < 1000
-          ? `${Math.round(info.distance)} U`
-          : `${(info.distance / 100).toFixed(1)} KM`;
-      }
-      if (this.el['tp-hint']) this.el['tp-hint'].textContent = info.action;
-    }
+    // contatto selezionato (radar o T) e corpo orbitato sono due cose
+    // diverse: il pannello le mostra separatamente.
+    this.updateTargetPanel(session);
+
+    this.updateTouchContext(session);
 
     // danno, sensori e anomalia (il drone conta solo se esiste ancora)
     const droneContact = session.hazards.drone?.alive ? session.hazards.droneContact : null;
     this.setDamageState(ship.hitFlash > 0 ? ship.lastImpact?.tier : null, hullPct);
     this.setSensorContact(droneContact);
-    this.setAnomaly(session.hazards.anomalyIntensity || 0, ship.stabilizing);
+    this.setAnomaly(
+      session.hazards.anomalyIntensity || 0,
+      ship.stabilizing,
+      session.input?.touchDevice ? 'STAB' : 'Q',
+    );
 
     // radar
     this.drawRadar(session, dt);
 
     // avvisi
     let warn = null;
-    if (session.hazards.warning) warn = session.hazards.warning.text;
+    if (session.bolideThreat?.visible) {
+      const th = session.bolideThreat;
+      const dir = th.direction === 'SINISTRA' ? 'SX' : th.direction === 'DESTRA' ? 'DX' : 'FRONTE';
+      const alt = th.relativeAltitude >= 0 ? `+${th.relativeAltitude}` : `${th.relativeAltitude}`;
+      const swarm = th.swarm ? `SCIAME ${th.count} · ` : '';
+      warn = `${swarm}BOLIDE T ${th.eta.toFixed(1)}s · DIR ${dir} · Q ${alt} · VARCO ${th.gap}`;
+    } else if (session.activeHazards?.length > 1) {
+      warn = `${session.activeHazards.map((h) => h.label).join(' · ')} · EFFETTI CONCORRENTI`;
+    } else if (session.hazards.warning) warn = session.hazards.warning.text;
     else if (session.hazards.salvageHud) {
       warn = `RECUPERO: ${Math.ceil(session.hazards.salvageHud.time)}s`;
     } else if (session.hazards.inAnomaly) {
-      warn = ship.stabilizing ? 'STABILIZZATORE ATTIVO · ENERGIA IN CALO' : 'CAMPO GRAVITAZIONALE INSTABILE · Q PER STABILIZZARE';
+      const stopKey = session.input?.touchDevice ? 'STAB' : 'Q';
+      const pct = Math.round((session.hazards.anomalyIntensity || 0) * 100);
+      warn = session.input?.touchDevice
+        ? `ANOMALIA ${pct}% · ${stopKey} -18 ENERGIA/s${ship.stabilizing ? ' · ATTIVO' : ''}`
+        : ship.stabilizing
+          ? `ANOMALIA ${pct}% · STABILIZZATORE ATTIVO · -18 ENERGIA/s`
+          : `ANOMALIA ${pct}% · ${stopKey} PER STABILIZZARE · -18 ENERGIA/s`;
     } else if (droneContact?.identified && droneContact.phase === 'pursuit' && droneContact.distance < 160) {
       warn = 'DRONE IN INSEGUIMENTO · MANOVRA EVASIVA';
     } else if (session.bolideNear) {
@@ -555,9 +779,11 @@ export class HUD {
         alert: session.nearestDistance < 55,
       });
     }
+    this.profile.dom = Math.max(0, performance.now() - profileStart - (this.profile.radar || 0));
   }
 
   drawRadar(session, dt) {
+    const profileStart = performance.now();
     const ctx = this.radarCtx;
     if (!ctx) return;
     const S = 180;
@@ -744,5 +970,6 @@ export class HUD {
     const rangeEl = this.el['hud-radar-range'];
     const label = `${(range / 100).toFixed(1)} KM`;
     if (this.cache.radar !== label) { rangeEl.textContent = label; this.cache.radar = label; }
+    this.profile.radar = performance.now() - profileStart;
   }
 }

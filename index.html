@@ -21,10 +21,26 @@
 
     <!-- ===================== BOOT ===================== -->
     <section id="screen-boot" class="screen active">
-      <div class="boot">
+      <div class="boot" id="boot-loading">
         <div class="boot-logo">ASTEROID<span>FRONTIER</span></div>
         <div class="boot-bar"><i></i></div>
         <p class="boot-text">INIZIALIZZAZIONE SISTEMI DI BORDO · A.D. 2167</p>
+      </div>
+      <div class="panel narrow boot-error hidden" id="boot-error" role="alert" aria-live="assertive">
+        <div class="panel-kicker danger-text">AVVIO INTERROTTO</div>
+        <h2 id="boot-error-title">WEBGL 2 NON DISPONIBILE</h2>
+        <p class="panel-text">Il motore 3D non è riuscito a creare un contesto grafico. Senza WebGL 2 la schermata di inizializzazione non può proseguire.</p>
+        <ul class="boot-error-steps">
+          <li>Attiva l'accelerazione hardware nelle impostazioni del browser.</li>
+          <li>Aggiorna il browser e i driver della scheda grafica.</li>
+          <li>Se stai usando una macchina virtuale o un ambiente remoto, verifica che WebGL 2 sia esposto.</li>
+        </ul>
+        <p class="field-hint" id="boot-error-detail"></p>
+        <div class="panel-actions">
+          <button class="btn primary" id="boot-retry" type="button">RIPROVA</button>
+          <button class="btn" id="boot-manual" type="button">MANUALE 2D</button>
+          <button class="btn" id="boot-reload" type="button">RICARICA LA PAGINA</button>
+        </div>
       </div>
     </section>
 
@@ -52,7 +68,7 @@
             <div class="mc-label">STATO MISSIONE</div>
             <div class="mc-row"><span>PILOTA</span><b id="menu-nickname">—</b></div>
             <div class="mc-row"><span>SETTORE</span><b id="menu-zone">NON INIZIATA</b></div>
-            <div class="mc-row"><span>PROGRESSO</span><b id="menu-progress">0%</b></div>
+            <div class="mc-row"><span>TAPPE COMPLETATE</span><b id="menu-progress">0%</b></div>
             <div class="mc-bar"><i id="menu-progress-fill"></i></div>
             <div class="mc-row"><span>CHECKPOINT</span><b id="menu-checkpoint">0 / 6</b></div>
             <div class="mc-row"><span>CRISTALLI</span><b id="menu-crystals">0</b></div>
@@ -131,12 +147,12 @@
           <div class="mode-cards">
             <div class="mode-card"><b>CROCIERA</b><span>Velocità moderata, assetto stabile. Ideale per ascoltare la base e osservare lo spazio.</span></div>
             <div class="mode-card"><b>MANOVRA</b><span>Z (o B) riduce la spinta: controlli più precisi per avvicinarsi, orbitare, scansionare e attraversare detriti.</span></div>
-            <div class="mode-card"><b>EMERGENZA</b><span>SHIFT accelera, SPAZIO attiva l'impulso evasivo. Più velocità, meno precisione, più rischio.</span></div>
+          <div class="mode-card"><b>EMERGENZA</b><span>SHIFT è il regime di emergenza: accelera e riduce la precisione. SPAZIO è l'impulso evasivo, una manovra separata che consuma energia. L'HUD li distingue: <b>EMERGENZA · SPINTA MASSIMA</b> e <b>IMPULSO EVASIVO</b>.</span></div>
           </div>
         </div>
         <div class="manual-section">
           <div class="manual-section-title">ORBITA E ANALISI DI QUALUNQUE CORPO</div>
-          <p class="panel-text">Ogni settore contiene <b>cinque corpi scientifici</b>: rocce marcate, ognuna con una scoperta diversa da analizzare. I comandi sono sempre gli stessi su <b>asteroidi, corpi scientifici, droni e stazione</b>: <b>T</b> aggancia il contatto (il riquadro <b>BERSAGLIO</b> si illumina e resta visibile), <b>R</b> avvicina lentamente e inserisce l'<b>orbita stabile</b> (A/D inverte il senso), <b>E</b> tiene premuto il raggio di scansione. In orbita tieni premuto <b>E</b> per l'intera <b>analisi, circa 8 secondi</b>: il pannello mostra una scoperta alla volta, con il significato al 100%, e la nave <b>continua l'orbita</b>. Mentre orbiti o scansioni puoi premere <b>T</b> per agganciare un altro corpo — per esempio un drone in arrivo — e colpirlo senza interrompere l'analisi. Per uscire dall'orbita premi di nuovo <b>R</b>, oppure usa l'<b>impulso (SPAZIO)</b> o l'<b>acceleratore (SHIFT)</b>. Alla stazione di fine settore <b>R</b> avvia l'attracco assistito.</p>
+          <p class="panel-text">Ogni settore contiene <b>cinque corpi scientifici</b>: rocce marcate, ognuna con una scoperta diversa da analizzare. I comandi sono sempre gli stessi su <b>asteroidi, corpi scientifici, droni e stazione</b>: <b>T</b> aggancia il contatto e lo mostra nel riquadro <b>CONTATTO AGGANCIATO</b>, con <b>ETA</b> e stato <b>ENTRO PORTATA / AL BORDO</b>; un contatto disegnato sul bordo del radar è fuori portata. <b>R</b> avvicina e inserisce l'<b>orbita stabile</b> (A/D inverte il senso). <b>E</b> è un interruttore: tocca il pulsante <b>SCAN</b> o premi <b>E</b> una volta per avviare l'analisi, di nuovo per annullarla. L'<b>orbita resta stabile</b> e la quota già analizzata non si perde: tornando su quel corpo la scansione <b>riprende dal punto raggiunto</b>. L'HUD mostra sempre il <b>corpo orbitato che riceve E</b>, separato dal contatto agganciato. Mentre orbiti o scansioni puoi premere <b>T</b> per agganciare un altro corpo — per esempio un drone in arrivo — senza interrompere l'analisi. Per uscire dall'orbita premi di nuovo <b>R</b>, oppure usa l'<b>impulso (SPAZIO)</b> o l'<b>acceleratore (SHIFT)</b>. Alla stazione di fine settore <b>R</b> avvia l'attracco assistito; l'aggancio della stazione è automatico quando entra in portata. <b>T, R, E e RIPARA</b> sono rimappabili nelle Impostazioni: l'HUD e il tasto contestuale usano sempre i tasti configurati.</p>
         </div>
         <div class="manual-section">
           <div class="manual-section-title">ORION · MEMORIA DI MISSIONE E CENTRO DI COMANDO</div>
@@ -148,7 +164,7 @@
         </div>
         <div class="manual-section">
           <div class="manual-section-title">RIPARAZIONE, ENERGIA E MUNIZIONI</div>
-          <p class="panel-text">Lo scafo si ripara <b>solo con H</b>: servono <b>energia al 100%</b> e <b>6 cristalli + 10 materiali</b>. L'operazione dura <b>6,5 secondi</b> (fino a 4,5 con i nano-riparatori potenziati): durante la riparazione il comandante è impegnato e la nave non può essere pilotata né usare lo scudo, quindi resta vulnerabile. Un impatto interrompe la riparazione e le risorse restano consumate. <b>Non esistono cure automatiche</b>: checkpoint, stazioni e nano-riparatori non recuperano l'integrità, che resta danneggiata tra un settore e l'altro finché non si esegue la riparazione manuale. Le testate nucleari si ricaricano solo attraccando alle stazioni di checkpoint. Se l'energia arriva a <b>zero</b>, lo scudo si spegne immediatamente e il <b>cannone ionizzante</b> va offline: entrambi restano inattivi finché il reattore non torna al <b>100%</b>. La barra dello scudo mostra <b>OFF</b> e l'avviso <b>SCUDO + IONICO OFFLINE</b> resta a schermo durante la ricarica.</p>
+          <p class="panel-text">Lo scafo si ripara <b>solo con il comando RIPARA</b> (<b>H</b> predefinito, configurabile): servono <b>energia al 100%</b> e <b>6 cristalli + 10 materiali</b>. Il pannello di riparazione mostra subito <b>costo, risorse disponibili, motivo del blocco e durata</b>. L'operazione dura <b>6,5 secondi</b> (fino a 4,5 con i nano-riparatori potenziati) se l'energia resta alta; sotto la soglia del <b>90%</b> il fermo si allunga. Durante la riparazione il comandante è impegnato e la nave non può essere pilotata né usare lo scudo, quindi resta vulnerabile: scegli una <b>finestra sicura</b>. Premi di nuovo <b>RIPARA/H</b> per <b>annullare</b>: il costo viene addebitato solo in parte. Alla conclusione paghi il costo pieno; un impatto interrompe l'operazione e addebita la quota parziale. <b>Non esistono cure automatiche</b>: checkpoint, stazioni e nano-riparatori non recuperano l'integrità, che resta danneggiata tra un settore e l'altro finché non si esegue la riparazione manuale. Le testate nucleari si ricaricano solo attraccando alle stazioni di checkpoint. Se l'energia arriva a <b>zero</b>, lo scudo si spegne immediatamente e il <b>cannone ionizzante</b> va offline: entrambi restano inattivi finché il reattore non torna al <b>100%</b>. La barra dello scudo mostra <b>OFF</b> e l'avviso <b>SCUDO + IONICO OFFLINE</b> resta a schermo durante la ricarica.</p>
         </div>
         <div class="manual-section sim-section">
           <div class="manual-section-title">SIMULATORE DI VOLO — ADDESTRAMENTO</div>
@@ -178,6 +194,19 @@
                 <div class="wide"><span>OBIETTIVO TAPPA</span><b id="sim-objective">—</b></div>
                 <div class="wide"><span>ULTIMO COMANDO</span><b id="sim-last">—</b></div>
               </div>
+              <div class="sim-pad" id="sim-pad">
+                <div id="sim-joystick" class="stick" aria-hidden="true"><div class="stick-base"></div><div class="stick-knob"></div></div>
+                <div class="sim-pad-actions">
+                  <button class="tact" data-touch="scan" type="button"><span>SCAN</span></button>
+                  <button class="tact" data-touch="stabilize" type="button"><span>STAB</span></button>
+                  <button class="tact" data-touch="boost" type="button"><span>IMPULSO</span></button>
+                  <button class="tact" data-touch="accel" type="button"><span>ACCEL</span></button>
+                  <button class="tact" data-touch="maneuver" type="button"><span>FRENA</span></button>
+                  <button class="tact" data-touch="shield" type="button"><span>SCUDO</span></button>
+                  <button class="tact" data-action="sim-approach" type="button"><span>AVVICINA</span></button>
+                  <button class="tact" data-action="sim-repair" type="button"><span>RIPARA</span></button>
+                </div>
+              </div>
             </div>
             <div class="sim-side">
               <div class="sim-course">
@@ -185,12 +214,13 @@
                 <div class="sim-stage-title" id="sim-stage-title">VOLO E ASSETTO</div>
                 <div class="sim-stage-objective" id="sim-stage-objective">—</div>
                 <div class="sim-stage-dots" id="sim-stage-dots"></div>
+                <div class="sim-device" id="sim-device">COMANDI ATTIVI · TASTIERA</div>
               </div>
-              <div class="sim-progress-row"><span>COMANDI PROVATI</span><b id="sim-progress">0 / 19</b></div>
+              <div class="sim-progress-row"><span>TAPPE COMPLETATE</span><b id="sim-progress">0 / 6</b></div>
               <div class="bar sim-bar"><i id="sim-progress-fill"></i></div>
-              <div class="sim-checklist" id="sim-checklist"></div>
-              <div class="sim-complete" id="sim-complete">TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO</div>
+              <div class="sim-complete" id="sim-complete">PERCORSO COMPLETATO · 6 / 6 TAPPE</div>
               <div class="sim-actions">
+                <button class="btn" data-action="sim-pause">PAUSA</button>
                 <button class="btn ghost" data-action="sim-reset">AZZERA ADDESTRAMENTO</button>
               </div>
             </div>
@@ -321,6 +351,11 @@
             <input id="invert-y" type="checkbox" />
           </div>
           <div class="setting">
+            <label for="reduced-motion">MOVIMENTO RIDOTTO</label>
+            <input id="reduced-motion" type="checkbox" />
+          </div>
+          <p class="field-hint">Riduce scosse, lampeggi e animazioni della stanza e del corridoio. Rispetta anche l'impostazione di sistema «riduci movimento».</p>
+          <div class="setting">
             <label for="setting-nickname">NICKNAME PILOTA</label>
             <input id="setting-nickname" type="text" maxlength="14" autocomplete="off" spellcheck="false" />
           </div>
@@ -389,7 +424,8 @@
             <div class="cp-stars" id="cp-stars"></div>
             <div class="cp-stats" id="cp-stats"></div>
             <div class="panel-actions">
-              <button class="btn primary" data-action="continue-mission">CONTINUA MISSIONE</button>
+              <button class="btn primary" data-action="continue-mission"><span>CONTINUA MISSIONE</span></button>
+              <button class="btn hidden" id="cp-retry-save" data-action="cp-retry-save">RIPROVA SALVATAGGIO</button>
               <button class="btn" data-action="cp-command">CENTRO DI COMANDO</button>
               <button class="btn" data-action="cp-manual">MANUALE DI VOLO</button>
               <button class="btn" data-action="cp-hangar">HANGAR</button>
@@ -405,7 +441,7 @@
             <div class="cp-side-row"><span>DISTANZA</span><b id="cp-distance">—</b></div>
             <div class="cp-side-row"><span>CRISTALLI</span><b id="cp-crystals">0</b></div>
             <div class="cp-side-row"><span>DATI</span><b id="cp-data">0</b></div>
-            <div class="cp-note">Salvataggio automatico completato.</div>
+            <div class="cp-note" id="cp-note">Salvataggio automatico completato.</div>
           </div>
         </div>
       </div>
@@ -421,6 +457,21 @@
         <div class="panel-actions column">
           <button class="btn primary" data-action="retry-checkpoint">RIPRENDI DALL'ULTIMO CHECKPOINT</button>
           <button class="btn" data-action="gameover-menu">TORNA AL MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DIAGNOSTICA RUNTIME ===================== -->
+    <section id="screen-diagnostic" class="screen overlay">
+      <div class="panel narrow">
+        <div class="panel-kicker danger-text">DIAGNOSTICA DI BORDO</div>
+        <h2 id="diag-title">SEGNALE VIDEO PERSO</h2>
+        <p class="panel-text" id="diag-text"></p>
+        <p class="field-hint" id="diag-detail"></p>
+        <div class="panel-actions column">
+          <button class="btn primary" data-action="diag-retry">RIPROVA</button>
+          <button class="btn" data-action="diag-manual">MANUALE 2D</button>
+          <button class="btn ghost" data-action="diag-reload">RICARICA LA PAGINA</button>
         </div>
       </div>
     </section>
@@ -445,39 +496,57 @@
         </div>
       </div>
 
-      <div class="hud-bottom">
-        <div class="hud-block hud-systems">
-          <div class="sys"><span>SCUDO</span><div class="bar shield"><i id="bar-shield"></i></div><b id="val-shield">100</b></div>
-          <div class="sys"><span>INTEGRITÀ</span><div class="bar hull"><i id="bar-hull"></i></div><b id="val-hull">100</b></div>
-          <div class="sys"><span>ENERGIA</span><div class="bar energy"><i id="bar-energy"></i></div><b id="val-energy">100</b><span id="energy-lock" class="energy-lock hidden">SCUDO + IONICO OFFLINE</span></div>
-          <div class="sys sys-ammo"><span>NUCLEARE</span><b id="val-nuke">3</b><span class="sep">/</span><span>IMPULSO</span><div class="bar boost"><i id="bar-boost"></i></div></div>
-        </div>
-        <div class="hud-block hud-speed">
-          <div class="speed-num" id="hud-speed">0</div>
-          <div class="speed-unit">M/S</div>
-          <div class="speed-throttle"><i id="throttle-fill"></i></div>
-          <div class="speed-state" id="speed-state">CROCIERA</div>
-        </div>
-        <div class="hud-block hud-res">
-          <div class="res"><i class="ico crystal">◈</i><b id="res-crystals">0</b></div>
-          <div class="res"><i class="ico material">▰</i><b id="res-materials">0</b></div>
-          <div class="res"><i class="ico data">⌬</i><b id="res-data">0</b></div>
-          <div class="res"><i class="ico sample">⬢</i><b id="res-samples">0</b></div>
+      <details id="hud-res-fold" class="hud-fold">
+        <summary><span>RISORSE E DATI</span><b>VISTA ESPANDIBILE</b></summary>
+        <div class="res-grid">
+          <div class="res"><i class="ico crystal">◈</i><span>CRISTALLI</span><b id="res-crystals">0</b></div>
+          <div class="res"><i class="ico material">▰</i><span>MATERIALI</span><b id="res-materials">0</b></div>
+          <div class="res"><i class="ico data">⌬</i><span>DATI</span><b id="res-data">0</b></div>
+          <div class="res"><i class="ico sample">⬢</i><span>CAMPIONI</span><b id="res-samples">0</b></div>
           <div class="hud-name" id="hud-nickname">COMANDANTE</div>
         </div>
+      </details>
+
+      <div class="hud-console" id="hud-console">
+        <div class="hud-gauges">
+          <div class="gauge">
+            <div class="g-top"><span class="g-label">SCUDO</span><b id="val-shield">100</b></div>
+            <div class="bar shield"><i id="bar-shield"></i></div>
+          </div>
+          <div class="gauge">
+            <div class="g-top"><span class="g-label">SCAFO</span><b id="val-hull">100</b></div>
+            <div class="bar hull"><i id="bar-hull"></i></div>
+          </div>
+          <div class="gauge">
+            <div class="g-top"><span class="g-label">ENERGIA</span><b id="val-energy">100</b></div>
+            <div class="bar energy"><i id="bar-energy"></i></div>
+          </div>
+        </div>
+        <div class="hud-motion">
+          <div class="motion-speed"><b id="hud-speed">0</b><span class="speed-unit">M/S</span><em class="speed-state" id="speed-state">CROCIERA</em></div>
+          <div class="speed-throttle"><i id="throttle-fill"></i></div>
+          <div class="motion-ammo"><span>NUKE</span><b id="val-nuke">3</b><span id="boost-state">IMPULSO · PRONTO</span><div class="bar boost"><i id="bar-boost"></i></div></div>
+        </div>
+        <span id="energy-lock" class="energy-lock hidden">SCUDO + IONICO OFFLINE</span>
       </div>
 
       <div id="reticle" class="hidden"><span></span><em id="reticle-label">BLOCCATO</em></div>
       <div id="target-panel" class="hidden">
-        <div class="tp-head"><span>BERSAGLIO AGGANCIATO</span><b id="tp-kind">—</b></div>
+        <div class="tp-head"><span>CONTATTO AGGANCIATO</span><b id="tp-kind">—</b></div>
         <div class="tp-name" id="tp-name">—</div>
+        <div class="tp-meta"><span id="tp-range">—</span><span id="tp-eta">—</span></div>
         <div class="tp-foot"><b id="tp-dist">—</b><span id="tp-hint">R · AVVICINA</span></div>
+        <div id="tp-orbit" class="tp-orbit hidden">
+          <div class="tp-orbit-head"><span id="tp-orbit-label">CORPO ORBITATO</span><b id="tp-orbit-state">ORBITA</b></div>
+          <div class="tp-orbit-name" id="tp-orbit-name">—</div>
+          <div class="tp-orbit-action" id="tp-orbit-action">E · SCANSIONA</div>
+        </div>
       </div>
       <div id="scan-prompt" class="hidden">
         <div class="scan-ring"><i></i></div>
         <div class="scan-text">
           <b id="scan-title">OGGETTO SCIENTIFICO</b>
-          <span id="scan-hint">RALLENTA E TIENI PREMUTO <em>E</em></span>
+          <span id="scan-hint">TOCCA <em>E</em> PER AVVIARE O ANNULLARE</span>
           <div class="scan-meter">
             <div class="scan-bar"><i id="scan-fill"></i></div>
             <b id="scan-pct">0%</b>
@@ -485,16 +554,19 @@
           </div>
         </div>
       </div>
-      <div id="scan-analysis" class="hidden">
-        <div class="sa-head">
+      <details id="scan-analysis" class="hidden">
+        <summary class="sa-summary">
           <span id="sa-kind">ANALISI SCIENTIFICA</span>
           <b id="sa-pct">0%</b>
+          <span class="sa-tip">DETTAGLI</span>
+        </summary>
+        <div class="sa-body">
+          <div class="sa-title" id="sa-title">—</div>
+          <ul id="sa-findings"></ul>
+          <div class="sa-meaning hidden" id="sa-meaning"></div>
+          <div class="sa-state" id="sa-state">ORBITA STABILE · TOCCA E PER AVVIARE</div>
         </div>
-        <div class="sa-title" id="sa-title">—</div>
-        <ul id="sa-findings"></ul>
-        <div class="sa-meaning hidden" id="sa-meaning"></div>
-        <div class="sa-state" id="sa-state">ORBITA STABILE · TIENI PREMUTO E</div>
-      </div>
+      </details>
       <div id="comms" class="comms hidden">
         <div class="comms-wave"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="comms-body">
@@ -507,9 +579,14 @@
       <div id="hud-hint"></div>
       <div id="damage-state" class="hidden"></div>
       <div id="repair-panel" class="hidden">
-        <div class="rp-head"><span>RIPARAZIONE SCAFO</span><b id="rp-pct">0%</b></div>
+        <div class="rp-head"><span id="rp-title">RIPARAZIONE SCAFO · H</span><b id="rp-pct">0%</b></div>
+        <div class="rp-e" id="rp-e">E · —</div>
+        <div class="rp-reason" id="rp-reason">—</div>
+        <div class="rp-row"><span>COSTO</span><b id="rp-cost">6◈ · 10▰</b></div>
+        <div class="rp-row"><span>DISPONIBILI</span><b id="rp-have">0◈ · 0▰</b></div>
+        <div class="rp-row"><span>DURATA</span><b id="rp-time">6,5 s</b></div>
         <div class="bar rp-bar"><i id="rp-fill"></i></div>
-        <div id="rp-state">COMANDI BLOCCATI · NAVE VULNERABILE</div>
+        <div id="rp-state">H · RIPARA · FINESTRA SICURA</div>
       </div>
 
       <div id="tutorial-guide" class="hidden">
@@ -531,6 +608,7 @@
         <div class="ap-head"><span>INSTABILITÀ GRAVITAZIONALE</span><b id="anomaly-val">0%</b></div>
         <div class="bar anomaly"><i id="anomaly-bar"></i></div>
         <div id="anomaly-state">CAMPO INSTABILE · Q PER STABILIZZARE</div>
+        <div id="anomaly-cost">Q · -18 ENERGIA/s</div>
       </div>
 
       <div id="boss-banner" class="hidden"><span id="boss-title">—</span><i></i></div>
@@ -573,19 +651,27 @@
 
     <!-- ===================== TOUCH CONTROLS ===================== -->
     <div id="touch" class="hidden">
-      <div id="joystick"><div class="stick-base"></div><div class="stick-knob"></div></div>
-      <div class="touch-buttons">
-        <button class="tbtn boost" data-touch="boost"><span>IMPULSO</span></button>
-        <button class="tbtn shield" data-touch="shield"><span>SCUDO</span></button>
-        <button class="tbtn ion" data-touch="ion"><span>ION</span></button>
-        <button class="tbtn nuke" data-touch="nuke"><span>NUKE</span></button>
-        <button class="tbtn scan" data-touch="scan"><span>SCAN</span></button>
-        <button class="tbtn accel" data-touch="accel"><span>ACCEL</span></button>
-        <button class="tbtn maneuver" data-touch="maneuver"><span>MANOVRA</span></button>
-        <button class="tbtn stabilize" data-touch="stabilize"><span>STAB</span></button>
-        <button class="tbtn approach" data-touch="approach"><span>AVVICINA</span></button>
-        <button class="tbtn target" data-touch="target"><span>TARGET</span></button>
-        <button class="tbtn repair" data-touch="repair"><span>RIPARA</span></button>
+      <div id="joystick" class="stick" aria-hidden="true"><div class="stick-base"></div><div class="stick-knob"></div></div>
+      <div class="touch-actions" id="touch-actions">
+        <button class="tact" data-touch="scan" type="button"><span>SCAN</span></button>
+        <button class="tact" data-touch="stabilize" type="button"><span>STAB</span></button>
+        <button class="tact" data-touch="boost" type="button"><span>IMPULSO</span></button>
+        <button class="tact" data-touch="maneuver" type="button"><span>FRENA</span></button>
+        <button class="tact" data-touch="accel" type="button"><span>ACCEL</span></button>
+        <button class="tact" data-touch="shield" type="button"><span>SCUDO</span></button>
+        <button class="tact tact-context" id="touch-context" data-action="hud-context" data-context="target" type="button"><span>TARGET</span><em id="touch-context-key">T</em></button>
+        <button class="tact tact-more" id="touch-more-btn" data-action="touch-more" type="button" aria-controls="touch-more" aria-expanded="false"><span>ALTRI</span></button>
+      </div>
+      <div id="touch-more" class="hidden">
+        <button class="tact" data-touch="ion" type="button"><span>ION</span></button>
+        <button class="tact" data-touch="nuke" type="button"><span>NUKE</span></button>
+        <button class="tact" data-touch="target" type="button"><span>TARGET</span></button>
+        <button class="tact" data-action="hud-repair" type="button"><span>RIPARA</span></button>
+        <button class="tact" data-action="hud-map" type="button"><span>MAPPA</span></button>
+        <button class="tact" data-action="hud-view" type="button"><span>VISUALE</span></button>
+        <button class="tact" data-action="hud-pause" type="button"><span>PAUSA</span></button>
+        <button class="tact" data-action="hud-manual" type="button"><span>?</span></button>
+        <button class="tact" data-action="touch-more" type="button"><span>CHIUDI</span></button>
       </div>
     </div>
 
@@ -630,6 +716,10 @@
 
     <!-- ===================== COMMAND CENTER ===================== -->
     <section id="screen-command" class="screen">
+      <div id="cc-arrival" class="cc-arrival hidden" aria-hidden="true">
+        <img id="cc-arrival-img" alt="" />
+        <span>ARRIVO AL CENTRO DI COMANDO · CORRIDOIO DI COMANDO</span>
+      </div>
       <div class="panel wide cc-shell">
         <div class="panel-head">
           <div>
@@ -670,7 +760,7 @@
           <span id="brief-kicker">CAPITOLO 01 · BRIEFING DI FINE SETTORE</span>
           <b id="brief-title">ORBITA DI MARTE</b>
         </div>
-        <button id="brief-top-skip" class="brief-skip" type="button">SALTA SEQUENZA ▸</button>
+        <button id="brief-top-skip" class="brief-skip" type="button">SALTA CORRIDOIO ▸</button>
       </div>
       <div id="brief-caption" class="brief-caption"></div>
       <div id="brief-eye-wrap" class="brief-eye-wrap hidden">
@@ -689,7 +779,7 @@
           <div class="brief-actions">
             <button id="brief-pause" class="mini-btn" type="button">PAUSA</button>
             <button id="brief-next" class="mini-btn" type="button">AVANTI ▸</button>
-            <button id="brief-skip" class="mini-btn" type="button">SALTA ▸</button>
+            <button id="brief-skip" class="mini-btn" type="button">SALTA CORRIDOIO ▸</button>
           </div>
         </div>
       </div>
@@ -738,6 +828,17 @@
         <h2 id="modal-title">—</h2>
         <p id="modal-text" class="panel-text"></p>
         <div class="panel-actions" id="modal-actions"></div>
+      </div>
+    </div>
+
+    <div id="save-error" class="hidden" role="alert" aria-live="assertive">
+      <div class="save-error-copy">
+        <b>SALVATAGGIO NON RIUSCITO</b>
+        <span id="save-error-text">I progressi non sono stati scritti.</span>
+      </div>
+      <div class="save-error-actions">
+        <button class="btn primary" data-action="save-error-retry">RIPROVA</button>
+        <button class="btn ghost" data-action="save-error-close">CHIUDI</button>
       </div>
     </div>
 

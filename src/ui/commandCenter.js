@@ -40,6 +40,7 @@ export class CommandCenter {
     this.selection = null;
     this.time = 0;
     this.snapshot = null;
+    this.arrivalTimer = null;
 
     this.root = document.getElementById('screen-command');
     this.room = document.getElementById('cc-room');
@@ -70,7 +71,7 @@ export class CommandCenter {
     return Math.max(1, Math.min(6, this.state.ensureNarrative().chapter || chapterForCheckpoint(this.state.data.checkpoint)));
   }
 
-  open() {
+  open(arrivalFrame = null) {
     if (!this.root) return;
     this.isOpen = true;
     this.snapshot = narrativeSnapshot(this.state);
@@ -87,13 +88,31 @@ export class CommandCenter {
     this.state.save();
     this.renderStatus();
     this.renderConsoles();
+    this.showArrivalFrame(arrivalFrame);
     this.select(this.selection ? this.console : 'map');
     window.setTimeout(() => this.eye.resize(), 30);
+  }
+
+  showArrivalFrame(dataUrl) {
+    const wrap = document.getElementById('cc-arrival');
+    const img = document.getElementById('cc-arrival-img');
+    if (!wrap || !img) return;
+    clearTimeout(this.arrivalTimer);
+    if (!dataUrl) { wrap.classList.add('hidden'); return; }
+    img.src = dataUrl;
+    wrap.classList.remove('hidden');
+    // Riavvia l'animazione anche quando il centro di comando viene riaperto
+    // dalla stessa schermata (mappa/archivio).
+    wrap.style.animation = 'none';
+    void wrap.offsetWidth;
+    wrap.style.animation = '';
+    this.arrivalTimer = window.setTimeout(() => wrap.classList.add('hidden'), 2450);
   }
 
   close() {
     this.isOpen = false;
     this.selection = null;
+    clearTimeout(this.arrivalTimer);
   }
 
   renderStatus() {
@@ -111,7 +130,9 @@ export class CommandCenter {
 
   renderConsoles() {
     this.room?.querySelectorAll('[data-console]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.console === this.console);
+      const active = btn.dataset.console === this.console;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
   }
 

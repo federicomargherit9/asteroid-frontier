@@ -192,7 +192,10 @@ export class OrionEye {
 /* ---------------------------------------------------------
    BRIEFING — corridoio 3D + occhio + sottotitoli
    --------------------------------------------------------- */
-const CORRIDOR_TIME = 8.2;
+// L'ingresso è una soglia, non una seconda introduzione: la versione
+// normale dura meno di cinque secondi, il replay meno di due.
+const CORRIDOR_TIME = 4.4;
+const CORRIDOR_REPLAY_TIME = 1.9;
 
 export class OrionBriefing {
   constructor(engine) {
@@ -403,6 +406,9 @@ export class OrionBriefing {
     this.beatTime = 0;
     this.time = 0;
     this.corridorTime = 0;
+    this.corridorDuration = this.replay ? CORRIDOR_REPLAY_TIME : CORRIDOR_TIME;
+    this.reduceMotion = document.body.classList.contains('reduce-motion')
+      || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.doorOpen = 0;
     this.roomAngle = 0;
 
@@ -419,7 +425,11 @@ export class OrionBriefing {
     this.dom.state.textContent = 'SEQUENZA IN PRIMA PERSONA · SALA DI COMANDO';
     this.dom.dots.innerHTML = this.beats.map(() => '<i></i>').join('');
     this.dom.pause.textContent = 'PAUSA';
-    if (this.dom.skip) this.dom.skip.style.display = '';
+    if (this.dom.topSkip) this.dom.topSkip.textContent = 'SALTA CORRIDOIO ▸';
+    if (this.dom.skip) {
+      this.dom.skip.textContent = 'SALTA CORRIDOIO ▸';
+      this.dom.skip.style.display = '';
+    }
     if (this.dom.next) this.dom.next.style.display = 'none';
 
     this.doorL.position.x = -1.15;
@@ -440,6 +450,8 @@ export class OrionBriefing {
   enterEye() {
     if (!this.active) return;
     this.phase = 'eye';
+    if (this.dom.topSkip) this.dom.topSkip.textContent = 'SALTA BRIEFING ▸';
+    if (this.dom.skip) this.dom.skip.textContent = 'SALTA BRIEFING ▸';
     this.dom.caption.classList.remove('show');
     this.dom.eyeWrap.classList.remove('hidden');
     this.dom.section.textContent = 'BRIEFING';
@@ -470,7 +482,7 @@ export class OrionBriefing {
 
   next() {
     if (!this.active || this.paused) return;
-    if (this.phase === 'corridor') { this.corridorTime = CORRIDOR_TIME; return; }
+    if (this.phase === 'corridor') { this.corridorTime = this.corridorDuration; return; }
     if (this.typed < this.fullText.length) {
       this.typed = this.fullText.length;
       this.dom.text.textContent = this.fullText;
@@ -526,8 +538,8 @@ export class OrionBriefing {
       return;
     }
     if (this.phase === 'corridor') {
-      this.corridorTime = Math.min(CORRIDOR_TIME, this.corridorTime + dt);
-      const p = this.corridorTime / CORRIDOR_TIME;
+      this.corridorTime = Math.min(this.corridorDuration, this.corridorTime + dt);
+      const p = this.corridorTime / this.corridorDuration;
       this.updateCorridor(p, dt);
       this.dom.caption.textContent = this.corridorCaption(p);
       if (p >= 1) this.enterEye();
@@ -551,15 +563,60 @@ export class OrionBriefing {
 
   updateCorridor(p, dt) {
     const z = 18 - p * 44;
-    this.camera.position.set(Math.sin(p * 9) * 0.05, 1.6 + Math.sin(p * 24) * 0.018, z);
-    this.camera.lookAt(0, 1.45 + Math.sin(p * 6) * 0.03, -30);
+    const swayX = this.reduceMotion ? 0 : Math.sin(p * 9) * 0.05;
+    const swayY = this.reduceMotion ? 0 : Math.sin(p * 24) * 0.018;
+    const lookY = this.reduceMotion ? 0 : Math.sin(p * 6) * 0.03;
+    this.camera.position.set(swayX, 1.6 + swayY, z);
+    this.camera.lookAt(0, 1.45 + lookY, -30);
     const open = Math.max(0, Math.min(1, (p - 0.56) / 0.26));
     const eased = open * open * (3 - 2 * open);
     this.doorL.position.x = -1.15 - eased * 1.7;
     this.doorR.position.x = 1.15 + eased * 1.7;
     if (this.doorSeam) this.doorSeam.visible = eased < 0.55;
-    this.holoRing.rotation.z += dt * 0.35;
-    this.holoRing.scale.setScalar(1 + Math.sin(this.time * 1.8) * 0.02);
+    if (!this.reduceMotion) {
+      this.holoRing.rotation.z += dt * 0.35;
+      this.holoRing.scale.setScalar(1 + Math.sin(this.time * 1.8) * 0.02);
+    }
+  }
+
+  /**
+   * Fotogramma dell'arrivo nella sala, riusato come soglia visiva del
+   * Centro di Comando 2D. Non avvia né interrompe il briefing.
+   */
+  captureArrivalFrame() {
+    if (this.active) return null;
+    const renderer = this.engine?.renderer;
+    if (!renderer || !renderer.domElement) return null;
+    const prevPos = this.camera.position.clone();
+    const prevQuat = this.camera.quaternion.clone();
+    const prevAspect = this.camera.aspect;
+    const prevDoorL = this.doorL.position.x;
+    const prevDoorR = this.doorR.position.x;
+    const prevSeam = this.doorSeam?.visible;
+    try {
+      // Stessa inquadratura dell'ingresso nella sala (updateRoomCamera a
+      // angolo zero), con il portello già aperto.
+      this.camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(0, 1.7, -24.3);
+      this.camera.lookAt(0, 0.25, -33.5);
+      this.doorL.position.x = -2.85;
+      this.doorR.position.x = 2.85;
+      if (this.doorSeam) this.doorSeam.visible = false;
+      renderer.setRenderTarget(null);
+      renderer.render(this.scene, this.camera);
+      return renderer.domElement.toDataURL('image/jpeg', 0.78);
+    } catch (err) {
+      return null;
+    } finally {
+      this.camera.position.copy(prevPos);
+      this.camera.quaternion.copy(prevQuat);
+      this.camera.aspect = prevAspect;
+      this.camera.updateProjectionMatrix();
+      this.doorL.position.x = prevDoorL;
+      this.doorR.position.x = prevDoorR;
+      if (this.doorSeam) this.doorSeam.visible = !!prevSeam;
+    }
   }
 
   updateRoomCamera(dt) {

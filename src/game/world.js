@@ -3,6 +3,7 @@
    ========================================================= */
 import * as THREE from 'three';
 import { ZONES, SCIENCE } from '../core/story.js';
+import { rngFor } from '../core/rng.js';
 
 const ZONE_SCIENCE = [
   ['olivine', 'ice', 'magnetite', 'silicate', 'amino'],
@@ -151,11 +152,13 @@ function buildWreck(rand, glowTex) {
 }
 
 export class World {
-  constructor(engine, state, effects) {
+  constructor(engine, state, effects, seed = 0xA57E2167) {
     this.engine = engine;
     this.scene = engine.scene;
     this.state = state;
     this.effects = effects;
+    this.seed = seed >>> 0;
+    this.rng = rngFor(this.seed, 1);
     this.onEvent = () => {};
     this.quality = 'high';
 
@@ -178,9 +181,16 @@ export class World {
 
   setQuality(q) {
     this.quality = q;
-    this.viewDistance = q === 'low' ? 560 : q === 'medium' ? 720 : 900;
-    this.maxActive = q === 'low' ? 95 : q === 'medium' ? 140 : 195;
-    this.densityFactor = q === 'low' ? 0.62 : q === 'medium' ? 0.82 : 1;
+    // La qualita' grafica non cambia il numero di corpi nel corridoio:
+    // un replay deve attraversare la stessa densita' su ogni preset.
+    this.viewDistance = 900;
+    this.maxActive = 195;
+    this.densityFactor = 1;
+  }
+
+  setSeed(seed) {
+    this.seed = (Number(seed) || 0) >>> 0;
+    this.rng = rngFor(this.seed, 1);
   }
 
   buildPools() {
@@ -299,7 +309,8 @@ export class World {
     this.scanProgress = 0;
     this.checkpointFired = false;
     this.emitAccum = 0;
-    this.bolideTimer = 18 + Math.random() * 14;
+    this.rng = rngFor(this.seed, (zoneIdx + 1) * 17);
+    this.bolideTimer = 18 + this.rng() * 14;
 
     this.spawnCursor = -this.startDistance - 320;
     this.destroyedCount = 0;
@@ -411,6 +422,7 @@ export class World {
       type: bolide ? 'bolide' : 'asteroid',
       scanned: false,
       trail: slot.trail || null,
+      halo: slot.halo || null,
       age: 0,
     };
     ast.basePos = new THREE.Vector3(x, y, z);
@@ -427,22 +439,22 @@ export class World {
     const count = Math.max(1, Math.min(4, Math.round(group)));
     let spawned = 0;
     for (let i = 0; i < count; i += 1) {
-      const z = ship.pos.z - 1200 - Math.random() * 260 - i * 55;
+      const z = ship.pos.z - 1200 - this.rng() * 260 - i * 55;
       const spread = count > 1 ? 46 : 0;
       const x = this.centerX(z) + (count > 1
         ? (i - (count - 1) / 2) * spread
-        : (Math.random() - 0.5) * 80);
-      const y = (Math.random() - 0.5) * 64 + (count > 1 ? (i % 2 ? 22 : -22) : 0);
-      const radius = 4 + Math.random() * 5.5;
+        : (this.rng() - 0.5) * 80);
+      const y = (this.rng() - 0.5) * 64 + (count > 1 ? (i % 2 ? 22 : -22) : 0);
+      const radius = 4 + this.rng() * 5.5;
       const a = this.spawnAsteroid({
         x, y, z, radius, bolide: true, damage: 9, health: 60,
-        spin: new THREE.Vector3(Math.random() * 2, Math.random() * 2, Math.random() * 2),
+        spin: new THREE.Vector3(this.rng() * 2, this.rng() * 2, this.rng() * 2),
       });
       if (!a) continue;
-      a.vel.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 20, 155 + Math.random() * 95);
-      a.wobble = Math.random() * Math.PI * 2;
-      a.wobbleFreq = 1.3 + Math.random() * 0.9;
-      a.wobbleAmp = 26 + Math.random() * 22;
+      a.vel.set((this.rng() - 0.5) * 30, (this.rng() - 0.5) * 20, 155 + this.rng() * 95);
+      a.wobble = this.rng() * Math.PI * 2;
+      a.wobbleFreq = 1.3 + this.rng() * 0.9;
+      a.wobbleAmp = 26 + this.rng() * 22;
       spawned += 1;
     }
     return spawned;
@@ -452,65 +464,65 @@ export class World {
     const zone = this.zone;
     // Onde di densità: tratti molto popolati alternati a corridoi più aperti.
     const wave = 0.55 + 1.75 * (0.5 + 0.5 * Math.sin(z * 0.0036 + (this.zoneIdx || 0) * 2.1));
-    const surge = Math.random() < 0.09 ? 1.9 : 1;
-    const count = Math.max(1, Math.round(zone.density * 0.95 * this.densityFactor * wave * surge * (0.78 + Math.random() * 0.5)));
+    const surge = this.rng() < 0.09 ? 1.9 : 1;
+    const count = Math.max(1, Math.round(zone.density * 0.95 * this.densityFactor * wave * surge * (0.78 + this.rng() * 0.5)));
     for (let i = 0; i < count; i += 1) {
       if (this.obstacles.length >= this.maxActive) return;
-      const x = this.centerX(z) + (Math.random() * 2 - 1) * 168;
-      const y = (Math.random() * 2 - 1) * 94;
-      const big = Math.random() < zone.bigChance;
+      const x = this.centerX(z) + (this.rng() * 2 - 1) * 168;
+      const y = (this.rng() * 2 - 1) * 94;
+      const big = this.rng() < zone.bigChance;
       const radius = big
-        ? 23 + Math.random() * 21
-        : zone.minR + Math.pow(Math.random(), 1.7) * (zone.maxR - zone.minR);
+        ? 23 + this.rng() * 21
+        : zone.minR + Math.pow(this.rng(), 1.7) * (zone.maxR - zone.minR);
       const ast = this.spawnAsteroid({ x, y, z, radius, big });
-      if (ast) ast.vel.z = -(Math.random() * 12);
+      if (ast) ast.vel.z = -(this.rng() * 12);
     }
 
     // cluster di asteroidi (piú frequenti nei tratti densi)
-    if (Math.random() < 0.12 + (wave > 1.5 ? 0.16 : 0)) {
-      const cx = this.centerX(z) + (Math.random() - 0.5) * 120;
-      const cy = (Math.random() - 0.5) * 60;
+    if (this.rng() < 0.12 + (wave > 1.5 ? 0.16 : 0)) {
+      const cx = this.centerX(z) + (this.rng() - 0.5) * 120;
+      const cy = (this.rng() - 0.5) * 60;
       for (let i = 0; i < 5; i += 1) {
         this.spawnAsteroid({
-          x: cx + (Math.random() - 0.5) * 55,
-          y: cy + (Math.random() - 0.5) * 40,
-          z: z + (Math.random() - 0.5) * 45,
-          radius: 5 + Math.random() * 7,
+          x: cx + (this.rng() - 0.5) * 55,
+          y: cy + (this.rng() - 0.5) * 40,
+          z: z + (this.rng() - 0.5) * 45,
+          radius: 5 + this.rng() * 7,
         });
       }
     }
 
     // raccoglibili
-    if (Math.random() < 0.19) {
+    if (this.rng() < 0.19) {
       this.spawnPickupCluster(z - 25);
     }
   }
 
   spawnPickupCluster(z) {
     const types = ['crystals', 'crystals', 'materials', 'data', 'samples'];
-    const count = 3 + Math.floor(Math.random() * 4);
-    const cx = this.centerX(z) + (Math.random() - 0.5) * 150;
-    const cy = (Math.random() - 0.5) * 80;
+    const count = 3 + Math.floor(this.rng() * 4);
+    const cx = this.centerX(z) + (this.rng() - 0.5) * 150;
+    const cy = (this.rng() - 0.5) * 80;
     for (let i = 0; i < count; i += 1) {
       const slot = this.pickupPool.find((p) => !p.active);
       if (!slot) return;
-      const type = types[Math.floor(Math.random() * types.length)];
+      const type = types[Math.floor(this.rng() * types.length)];
       const cfg = PICKUP_TYPES[type];
       const mesh = slot.mesh;
       mesh.geometry = this.pickupGeos[cfg.geometry];
       mesh.material = this.pickupMats[type];
-      mesh.scale.setScalar(1.1 + Math.random() * 0.5);
+      mesh.scale.setScalar(1.1 + this.rng() * 0.5);
       mesh.position.set(
         cx + Math.sin(i * 1.2) * 13,
         cy + Math.cos(i * 1.4) * 9,
         z - i * 9,
       );
-      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      mesh.rotation.set(this.rng() * 3, this.rng() * 3, this.rng() * 3);
       mesh.visible = true;
       slot.active = true;
       slot.halo.material.color.setHex(cfg.color);
       slot.halo.material.opacity = 0.65;
-      const col = { mesh, type, active: true, spin: 0.6 + Math.random() };
+      const col = { mesh, type, active: true, spin: 0.6 + this.rng() };
       this.collectibles.push(col);
     }
   }
@@ -544,8 +556,8 @@ export class World {
     if (ship.distance > 850) {
       this.bolideTimer = Math.max(0, this.bolideTimer - dt);
       if (this.bolideTimer <= 0 && this.obstacles.length < this.maxActive - 12) {
-        this.bolideTimer = 34 + Math.random() * 30;
-        const group = Math.random() < 0.34 ? 2 + Math.floor(Math.random() * 2) : 1;
+        this.bolideTimer = 34 + this.rng() * 30;
+        const group = this.rng() < 0.34 ? 2 + Math.floor(this.rng() * 2) : 1;
         const spawned = this.spawnBolide(ship, group);
         if (spawned) opts.onBolideSpawn?.(spawned);
       }
@@ -565,12 +577,15 @@ export class World {
         // Correzione laterale continua: la traiettoria non è prevedibile e
         // costringe a una manovra evasiva, non a un semplice calcolo.
         a.age += dt;
-        a.vel.x += Math.sin(a.age * a.wobbleFreq + a.wobble) * a.wobbleAmp * dt;
-        a.vel.y += Math.cos(a.age * a.wobbleFreq * 0.83 + a.wobble * 1.7) * a.wobbleAmp * 0.7 * dt;
+        // Le correzioni tardive sono volutamente smorzate: il bolide resta
+        // imprevedibile da lontano, ma non cambia rotta all'ultimo istante.
+        const late = Math.min(1, Math.max(0.22, a.mesh.position.distanceTo(ship.pos) / 280));
+        a.vel.x += Math.sin(a.age * a.wobbleFreq + a.wobble) * a.wobbleAmp * late * dt;
+        a.vel.y += Math.cos(a.age * a.wobbleFreq * 0.83 + a.wobble * 1.7) * a.wobbleAmp * 0.7 * late * dt;
         a.vel.x = Math.max(-70, Math.min(70, a.vel.x));
         if (a.trail) {
           const speed = a.vel.length();
-          a.trail.material.opacity = 0.45 + Math.random() * 0.3;
+          a.trail.material.opacity = 0.55 + Math.sin(a.age * 6.7 + a.wobble) * 0.18;
           a.trail.scale.set(2.4 + speed * 0.007, 1.3 + speed * 0.004, 1);
         }
       }
@@ -581,6 +596,32 @@ export class World {
 
       const d = a.mesh.position.distanceTo(ship.pos);
       if (a.type !== 'drone') a.minDist = Math.min(a.minDist, d);
+
+      // Leggibilità dei pericoli in ombra: un alone discreto accompagna i
+      // corpi che stanno per entrare nel raggio di manovra. I corpi
+      // scientifici mantengono il loro alone di scansione, i bolidi quello
+      // arancione della scia. L'alone è un segnale di prossimità, non una
+      // decorazione applicata a ogni asteroide.
+      if (a.halo && a.type !== 'drone') {
+        const science = !!a.sci;
+        const closeHazard = !a.passed && d < 140;
+        const hazard = a.type === 'bolide' || closeHazard;
+        a.halo.visible = science || hazard;
+        if (science) {
+          if (!a.scanned) {
+            a.halo.material.color.setHex(0x7fe9ff);
+            a.halo.material.opacity = 0.4 + Math.max(0, 1 - d / 500) * 0.25;
+            a.halo.scale.set(2.4, 2.4, 1);
+          }
+        } else if (hazard) {
+          const proximity = Math.max(0, Math.min(1, 1 - d / 180));
+          a.halo.material.color.setHex(a.type === 'bolide' ? 0xff6a30 : 0xffb066);
+          a.halo.material.opacity = a.type === 'bolide' ? 0.5 : 0.14 + proximity * 0.4;
+          const haloScale = a.type === 'bolide' ? 2.5 : 1.9 + proximity * 0.8;
+          a.halo.scale.set(haloScale, haloScale, 1);
+        }
+      }
+
       if (a.type === 'bolide' && !a.passed && d < 38 && !a.hit && !a.whizzed) {
         a.whizzed = true;
         opts.onBolidePass?.(a);
@@ -709,7 +750,7 @@ export class World {
       x: pos.x, y: pos.y, z: pos.z, radius,
       big: false,
       damage: Math.max(6, Math.round(radius * 0.4)),
-      spin: new THREE.Vector3(Math.random() * 0.9, Math.random() * 0.9, Math.random() * 0.9),
+      spin: new THREE.Vector3(this.rng() * 0.9, this.rng() * 0.9, this.rng() * 0.9),
     });
     if (a) a.vel.copy(vel);
     return a;
@@ -718,10 +759,10 @@ export class World {
   spawnDebrisField(z, width = 260) {
     for (let i = 0; i < 5; i += 1) {
       this.spawnAsteroid({
-        x: this.centerX(z) + (Math.random() - 0.5) * width,
-        y: (Math.random() - 0.5) * 130,
-        z: z + (Math.random() - 0.5) * 120,
-        radius: 3 + Math.random() * 6,
+        x: this.centerX(z) + (this.rng() - 0.5) * width,
+        y: (this.rng() - 0.5) * 130,
+        z: z + (this.rng() - 0.5) * 120,
+        radius: 3 + this.rng() * 6,
         damage: 7,
       });
     }

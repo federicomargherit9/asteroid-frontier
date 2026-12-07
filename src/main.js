@@ -20,27 +20,30 @@ import { Cinematics } from './ui/cinematics.js';
 import { FlightSimulator } from './ui/simulator.js';
 import { OrionBriefing } from './ui/orion.js';
 import { CommandCenter } from './ui/commandCenter.js';
+import { FrameProfiler } from './core/perf.js';
 
 /* ---------------- istanze ---------------- */
-const engine = new Engine(document.getElementById('scene'));
+// Engine, sessione e scene 3D vengono create solo quando il contesto WebGL 2
+// è disponibile: così un avvio fallito può mostrare un errore e riprovare.
+let engine = null;
+let session = null;
+let cinematics = null;
+let briefing = null;
+let bootAttempts = 0;
+let booted = false;
+let bootWatchdog = null;
+let menuTimer = null;
+let bootReadyCallback = null;
+let lastBootError = null;
+let diagnosticReturn = null;
+let lastDiagnostic = null;
+let saveErrorTimer = null;
+let loopStarted = false;
+
 const audio = new AudioEngine(gameState.data.settings);
 const hud = new HUD(audio);
-const session = new GameSession({
-  engine,
-  state: gameState,
-  input,
-  audio,
-  hud,
-  callbacks: {
-    onCheckpoint: (payload) => showCheckpoint(payload),
-    onDeath: (summary) => showGameOver(summary),
-    onComplete: (payload) => handleMissionComplete(payload),
-  },
-});
 const hangar = new Hangar(gameState, handleHangarChange);
 const mapView = new MapView();
-const cinematics = new Cinematics(engine);
-const briefing = new OrionBriefing(engine);
 const command = new CommandCenter({
   state: gameState,
   audio,
@@ -50,13 +53,18 @@ const command = new CommandCenter({
 });
 const simulator = new FlightSimulator(document.getElementById('sim-canvas'), {
   getBindings: () => bindings(),
-  getProgress: () => gameState.trainingTried(),
-  onProgress: (list) => gameState.saveTrainingTried(list),
+  getProgress: () => gameState.trainingStages(),
+  onProgress: (list) => gameState.saveTrainingStages(list),
   getRepairDuration: () => gameState.repairDuration(),
 });
 
 /* ---------------- stato UI ---------------- */
 let mode = 'boot';
+const FIXED_STEP = 1 / 60;
+const MAX_CATCHUP_STEPS = 12;
+let simAccumulator = 0;
+let lastLoopMode = mode;
+const perf = new FrameProfiler(180);
 let hangarReturn = 'menu';
 let mapReturn = 'playing';
 let archiveReturn = 'menu';
@@ -97,8 +105,41 @@ function resolveQuality(q) {
   return cores >= 6 ? 'high' : 'medium';
 }
 
+function applyMotionPreference() {
+  const explicit = !!gameState.data.settings?.reducedMotion;
+  const system = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  document.body.classList.toggle('reduce-motion', explicit || system);
+}
+
 /* ---------------- MANUALE DI VOLO ---------------- */
 let manualTouchView = input.touchDevice;
+
+function closeTouchMore() {
+  const sheet = $('touch-more');
+  const btn = $('touch-more-btn');
+  if (!sheet || sheet.classList.contains('hidden')) return;
+  sheet.classList.add('hidden');
+  btn?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleTouchMore() {
+  const sheet = $('touch-more');
+  const btn = $('touch-more-btn');
+  if (!sheet) return;
+  const open = sheet.classList.contains('hidden');
+  sheet.classList.toggle('hidden', !open);
+  btn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function handleHudContext() {
+  if (mode !== 'playing') return;
+  const btn = $('touch-context');
+  const action = btn?.dataset.primary || 'target';
+  if (action === 'repair') session.toggleRepair();
+  else if (action === 'approach') session.toggleApproach();
+  else if (action === 'scan') session.toggleScan();
+  else session.cycleTarget();
+}
 
 function bindings() {
   return cloneBindings(gameState.data.settings.bindings);
@@ -148,8 +189,15 @@ function renderManual() {
 
   const start = $('manual-start');
   if (start) {
-    const inFlight = manualReturn === 'playing' && session.active;
-    start.textContent = manualPreLaunch ? 'INIZIA LA MISSIONE' : inFlight ? 'RIPRENDI IL VOLO' : 'TORNA AL MENU';
+    const inFlight = manualReturn === 'playing' && !!session?.active;
+    const backToDiagnostic = manualReturn === 'boot' || manualReturn === 'diagnostic';
+    start.textContent = manualPreLaunch
+      ? 'INIZIA LA MISSIONE'
+      : inFlight
+        ? 'RIPRENDI IL VOLO'
+        : backToDiagnostic
+          ? 'TORNA ALLA DIAGNOSTICA'
+          : 'TORNA AL MENU';
     start.dataset.action = manualPreLaunch ? 'manual-start' : 'close-manual';
   }
   const touchBtn = document.querySelector('[data-action="manual-touch"]');
@@ -164,7 +212,7 @@ function renderManual() {
 function openManual(returnTo = 'playing', preLaunch = false) {
   manualReturn = returnTo;
   manualPreLaunch = preLaunch;
-  if (session.active && !preLaunch) session.setPaused(true);
+  if (session?.active && !preLaunch) session.setPaused(true);
   hud.hide();
   $('touch')?.classList.add('hidden');
   renderManual();
@@ -181,9 +229,11 @@ function closeManual() {
     showMenu();
     return;
   }
+  if (manualReturn === 'boot') { showBootError(lastBootError); return; }
+  if (manualReturn === 'diagnostic') { showDiagnosticScreen(); return; }
   if (manualReturn === 'pause') { showPauseScreen(); return; }
   if (manualReturn === 'checkpoint') { mode = 'checkpoint'; showScreen('screen-checkpoint'); return; }
-  if (manualReturn === 'playing' && session.active) {
+  if (manualReturn === 'playing' && session?.active) {
     hideScreens();
     hud.show();
     mode = 'playing';
@@ -298,8 +348,143 @@ function setupPwa() {
 }
 
 /* ---------------- avvio ---------------- */
+function webgl2Available() {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2', { failIfMajorPerformanceCaveat: false });
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function showBootLoading() {
+  mode = 'boot';
+  showScreen('screen-boot');
+  $('boot-loading')?.classList.remove('hidden');
+  $('boot-error')?.classList.add('hidden');
+  const bar = $('boot-loading')?.querySelector('.boot-bar i');
+  if (bar) {
+    bar.style.animation = 'none';
+    void bar.offsetWidth;
+    bar.style.animation = '';
+  }
+}
+
+function showBootError(err) {
+  lastBootError = err instanceof Error ? err : new Error(String(err || 'Errore di inizializzazione sconosciuto.'));
+  clearTimeout(bootWatchdog);
+  clearTimeout(menuTimer);
+  bootWatchdog = null;
+  menuTimer = null;
+  // Se l'avvio era già iniziato ma è andato in timeout, il runtime va
+  // smontato: altrimenti «Riprova» vedrebbe booted=true e lascerebbe lo
+  // spinner senza ricreare né il renderer né il canvas.
+  if (booted || engine || session) {
+    try { session?.stop?.(); } catch (stopErr) { console.warn(stopErr); }
+    try { engine?.dispose?.(); } catch (disposeErr) { console.warn(disposeErr); }
+    engine = null;
+    session = null;
+    cinematics = null;
+    briefing = null;
+    booted = false;
+  }
+  mode = 'boot';
+  showScreen('screen-boot');
+  $('boot-loading')?.classList.add('hidden');
+  $('boot-error')?.classList.remove('hidden');
+  const title = $('boot-error-title');
+  if (title) {
+    title.textContent = /timeout/i.test(lastBootError.message)
+      ? 'AVVIO NON COMPLETATO'
+      : 'WEBGL 2 NON DISPONIBILE';
+  }
+  const detail = $('boot-error-detail');
+  if (detail) {
+    const reason = lastBootError?.message ? String(lastBootError.message) : 'Errore di inizializzazione sconosciuto.';
+    detail.textContent = `DETTAGLIO TECNICO · ${reason}`;
+  }
+  console.error('[Asteroid Frontier] Avvio WebGL fallito:', lastBootError);
+}
+
+function createRuntime() {
+  if (booted) return;
+  if (!webgl2Available()) {
+    throw new Error('Il browser non espone un contesto WebGL 2. Verifica l\'accelerazione hardware e aggiorna i driver della scheda grafica.');
+  }
+
+  // Al secondo tentativo il canvas precedente può contenere un contesto
+  // grafico non valido: ne uso uno nuovo prima di ricreare il renderer.
+  let canvas = document.getElementById('scene');
+  if (bootAttempts > 0 && canvas) {
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+  }
+  bootAttempts += 1;
+
+  engine = new Engine(canvas);
+  engine.contextLossHandler = handleContextLost;
+  session = new GameSession({
+    engine,
+    state: gameState,
+    input,
+    audio,
+    hud,
+    callbacks: {
+      onCheckpoint: (payload) => showCheckpoint(payload),
+      onDeath: (summary) => showGameOver(summary),
+      onComplete: (payload) => handleMissionComplete(payload),
+      onSaveError: (err) => showSaveError(err),
+    },
+  });
+  cinematics = new Cinematics(engine);
+  briefing = new OrionBriefing(engine);
+  booted = true;
+  try {
+    boot();
+  } catch (err) {
+    booted = false;
+    engine?.dispose?.();
+    engine = null;
+    session = null;
+    cinematics = null;
+    briefing = null;
+    throw err;
+  }
+}
+
+function tryBoot() {
+  if (booted) return;
+  showBootLoading();
+  clearTimeout(bootWatchdog);
+  bootWatchdog = window.setTimeout(() => {
+    if (!booted) {
+      showBootError(new Error('Timeout di inizializzazione: il motore 3D non ha risposto entro 9 secondi. Riprova o apri il manuale 2D.'));
+    }
+  }, 9000);
+  try {
+    createRuntime();
+  } catch (err) {
+    booted = false;
+    engine?.dispose?.();
+    engine = null;
+    session = null;
+    cinematics = null;
+    briefing = null;
+    showBootError(err);
+  }
+  if (booted) {
+    clearTimeout(bootWatchdog);
+    bootWatchdog = null;
+  }
+}
+
 function boot() {
   setupPwa();
+  applyMotionPreference();
   engine.setQuality(resolveQuality(gameState.data.settings.quality));
   session.world.setQuality(resolveQuality(gameState.data.settings.quality));
   audio.applyVolumes(gameState.data.settings);
@@ -307,8 +492,103 @@ function boot() {
   renderTutorialKeys();
   updateMenuInfo();
   renderChapters();
-  window.setTimeout(() => showMenu(), 2050);
-  requestAnimationFrame(loop);
+  menuTimer = window.setTimeout(() => {
+    if (!booted || mode !== 'boot') return;
+    const next = bootReadyCallback;
+    bootReadyCallback = null;
+    if (next) next();
+    else showMenu();
+  }, 2050);
+  if (!loopStarted) {
+    loopStarted = true;
+    requestAnimationFrame(loop);
+  }
+}
+
+/* ---------------- ERRORI RUNTIME / CONTESTO WEBGL ---------------- */
+function showSaveError(info) {
+  const el = $('save-error');
+  if (!el) return;
+  const text = $('save-error-text');
+  if (text) {
+    text.textContent = info?.message
+      ? `I progressi non sono stati scritti: ${info.message}`
+      : 'I progressi non sono stati scritti. Verifica lo spazio disponibile e riprova.';
+  }
+  el.classList.remove('hidden');
+  clearTimeout(saveErrorTimer);
+  // Il banner resta finché il giocatore non lo chiude o il salvataggio
+  // successivo riesce: un errore di persistenza non deve sparire in silenzio.
+  saveErrorTimer = null;
+}
+
+function hideSaveError() {
+  $('save-error')?.classList.add('hidden');
+  clearTimeout(saveErrorTimer);
+  saveErrorTimer = null;
+}
+
+function handleContextLost() {
+  if (mode === 'diagnostic') return;
+  diagnosticReturn = {
+    mode,
+    zoneIdx: session?.zoneIdx ?? gameState.resumeZone(),
+    intent: session?.intent || 'resume',
+  };
+  lastDiagnostic = {
+    title: 'SEGNALE VIDEO PERSO',
+    text: 'Il contesto WebGL è stato interrotto durante la sessione. I progressi sono al sicuro nei checkpoint; puoi riprovare a ricreare il motore 3D oppure consultare il manuale 2D.',
+    detail: 'WEBGL CONTEXT LOST · il canvas non è più collegato al renderer.',
+  };
+  if (session?.active) session.setPaused(true);
+  showDiagnosticScreen();
+}
+
+function showDiagnosticScreen() {
+  if (!lastDiagnostic) {
+    lastDiagnostic = {
+      title: 'DIAGNOSTICA DI BORDO',
+      text: 'Il motore grafico non è disponibile. Puoi riprovare o consultare il manuale 2D.',
+      detail: 'Nessun dettaglio tecnico disponibile.',
+    };
+  }
+  mode = 'diagnostic';
+  hud.hide();
+  $('touch')?.classList.add('hidden');
+  $('diag-title').textContent = lastDiagnostic.title;
+  $('diag-text').textContent = lastDiagnostic.text;
+  $('diag-detail').textContent = lastDiagnostic.detail || '';
+  hideScreens();
+  showScreen('screen-diagnostic');
+  audio.setMusicMode('menu');
+}
+
+function retryRuntime() {
+  const returnState = diagnosticReturn;
+  diagnosticReturn = null;
+  lastDiagnostic = null;
+  if (session) { try { session.stop(); } catch (err) { console.warn(err); } }
+  try { engine?.dispose?.(); } catch (err) { console.warn(err); }
+  engine = null;
+  session = null;
+  cinematics = null;
+  briefing = null;
+  booted = false;
+  bootReadyCallback = () => {
+    if (returnState?.mode === 'playing') {
+      startZone(returnState.zoneIdx, {
+        intent: returnState.intent,
+        restoreHull: returnState.intent !== 'replay',
+      });
+      return;
+    }
+    if (returnState?.mode === 'finale') { showFinaleScreen(); return; }
+    if (returnState?.mode === 'briefing' || returnState?.mode === 'cinematic') { continueMission(); return; }
+    // Checkpoint, pausa, mappa e menu rientrano dal menu: il checkpoint è già
+    // persistito e «Continua» ricostruisce il percorso corretto.
+    showMenu();
+  };
+  tryBoot();
 }
 
 /* ---------------- MENU ---------------- */
@@ -350,7 +630,11 @@ function updateMenuInfo() {
   $('menu-checkpoint').textContent = `${data.checkpoint} / ${TOTAL_CHECKPOINTS}`;
   $('menu-crystals').textContent = data.resources.crystals;
   $('menu-data').textContent = data.resources.data;
-  $('menu-continue-info').textContent = has ? `CP ${data.checkpoint} / ${TOTAL_CHECKPOINTS}` : '—';
+  $('menu-continue-info').textContent = has
+    ? (data.chapter1Complete ? 'FINALE' : `CP ${data.checkpoint} / ${TOTAL_CHECKPOINTS}`)
+    : '—';
+  const continueLabel = document.querySelector('[data-action="continue"] span');
+  if (continueLabel) continueLabel.textContent = data.chapter1Complete ? 'RIVEDI IL FINALE' : 'CONTINUA';
   $('menu-note').textContent = !has
     ? 'Nessun salvataggio. Avvia una nuova missione per iniziare.'
     : data.chapter1Complete
@@ -409,16 +693,18 @@ function launchMission(raw = gameState.nickname) {
 
 function continueMission() {
   if (!gameState.hasProgress) { newMission(); return; }
-  const completed = Math.min(6, gameState.data.checkpoint);
-  if (completed === 6 && !gameState.hasBriefing(6)) {
+  const plan = gameState.resumePlan();
+  if (plan.kind === 'finale') { showFinaleScreen(); return; }
+  if (plan.kind === 'ending') { playEndingSequence(null); return; }
+  if (plan.kind === 'briefing-finale') {
     playChapterBriefing(6, () => playEndingSequence(null));
     return;
   }
-  if (completed > 0 && !gameState.hasBriefing(completed)) {
-    playChapterBriefing(completed, () => startZone(gameState.resumeZone()));
+  if (plan.kind === 'briefing') {
+    playChapterBriefing(plan.chapter, () => startZone(plan.zone, { intent: 'resume' }));
     return;
   }
-  startZone(gameState.resumeZone());
+  startZone(plan.zone, { intent: 'resume' });
 }
 
 /* ---------------- CHAPITERS ---------------- */
@@ -447,11 +733,14 @@ function renderChapters() {
 }
 
 /* ---------------- GIOCO ---------------- */
-function startZone(zoneIdx) {
+function startZone(zoneIdx, options = {}) {
   briefing.cancel();
   command.close();
-  gameState.ensureNarrative().chapter = Math.max(1, Math.min(6, zoneIdx + 1));
-  gameState.save();
+  const intent = options.intent || 'resume';
+  if (intent !== 'replay') {
+    gameState.ensureNarrative().chapter = Math.max(1, Math.min(6, zoneIdx + 1));
+    gameState.save();
+  }
   mode = 'playing';
   hideScreens();
   $('modal')?.classList.add('hidden');
@@ -459,7 +748,7 @@ function startZone(zoneIdx) {
   engine.menuActive = false;
   engine.menuGroup.visible = false;
   engine.mars.visible = !!ZONES[zoneIdx]?.mars;
-  session.start(zoneIdx);
+  session.start(zoneIdx, null, { intent, restoreHull: !!options.restoreHull, seed: options.seed });
   const q = resolveQuality(gameState.data.settings.quality);
   session.world.setQuality(q);
   audio.init();
@@ -498,24 +787,26 @@ function togglePause(paused) {
 
 function showCheckpoint(payload) {
   lastCheckpointPayload = payload;
-  gameState.ensureNarrative().chapter = Math.min(6, payload.zoneIdx + 1);
-  gameState.save();
   mode = 'checkpoint';
-  session.setPaused(true);
+  if (session?.active) session.setPaused(true);
   hud.hide();
   $('touch')?.classList.add('hidden');
-  $('cp-kicker').textContent = `CHECKPOINT ${String(payload.zoneIdx + 1).padStart(2, '0')} RAGGIUNTO`;
+  $('cp-kicker').textContent = payload.replay
+    ? `REPLAY · CHECKPOINT ${String(payload.zoneIdx + 1).padStart(2, '0')}`
+    : `CHECKPOINT ${String(payload.zoneIdx + 1).padStart(2, '0')} RAGGIUNTO`;
   $('cp-title').textContent = payload.zone.checkpoint.name;
   $('cp-text').textContent = fmt(payload.zone.checkpoint.text, gameState.nickname);
   $('cp-stars').innerHTML = starHtml(payload.stars);
+  const bestTime = payload.bestTime ?? payload.time;
   $('cp-stats').innerHTML = `
     <div><span>INTEGRITÀ SCAFO</span><b>${Math.round(payload.integrity * 100)}%</b></div>
     <div><span>SCANSIONI</span><b>${payload.scans}</b></div>
     <div><span>ASTEROIDI EVITATI</span><b>${payload.avoided}</b></div>
     <div><span>TEMPO SETTORE</span><b>${formatTime(payload.time)}</b></div>
+    <div><span>MIGLIOR TEMPO</span><b>${formatTime(bestTime)}</b></div>
     <div><span>DISTANZA</span><b>${(payload.distance / 100).toFixed(1)} KM</b></div>
-    <div><span>MISSIONE</span><b>${Math.round(((payload.zoneIdx + 1) / TOTAL_CHECKPOINTS) * 100)}%</b></div>`;
-  const prog = ((payload.zoneIdx + 1) / TOTAL_CHECKPOINTS) * 100;
+    <div><span>MISSIONE</span><b>${Math.round((Math.min(TOTAL_CHECKPOINTS, gameState.data.checkpoint) / TOTAL_CHECKPOINTS) * 100)}%</b></div>`;
+  const prog = (Math.min(TOTAL_CHECKPOINTS, gameState.data.checkpoint) / TOTAL_CHECKPOINTS) * 100;
   $('cp-progress-fill').style.width = `${prog}%`;
   $('cp-progress').textContent = `${Math.round(prog)}%`;
   $('cp-sector').textContent = payload.zone.name;
@@ -524,6 +815,37 @@ function showCheckpoint(payload) {
   $('cp-distance').textContent = next ? `${(next.length / 100).toFixed(0)} KM` : '—';
   $('cp-crystals').textContent = gameState.data.resources.crystals;
   $('cp-data').textContent = gameState.data.resources.data;
+  const note = $('cp-note');
+  if (note) {
+    if (payload.saveError) {
+      note.textContent = 'SALVATAGGIO NON RIUSCITO · NESSUN PROGRESSO SCRITTO. RIPROVA PRIMA DI CONTINUARE.';
+      note.classList.add('danger-text');
+    } else if (payload.replay) {
+      note.textContent = 'REPLAY · NESSUN PREMIO DUPLICATO. STELLE E TEMPO MIGLIORI SONO CONSERVATI.';
+      note.classList.remove('danger-text');
+    } else {
+      note.textContent = payload.reward
+        ? 'CHECKPOINT SALVATO · RICOMPENSA REGISTRATA NELLA STESSA TRANSAZIONE.'
+        : 'CHECKPOINT SALVATO · RICOMPENSA GIÀ INCASSATA IN PRECEDENZA.';
+      note.classList.remove('danger-text');
+    }
+  }
+  const retrySave = $('cp-retry-save');
+  if (retrySave) retrySave.classList.toggle('hidden', !payload.saveError);
+  const abortBtn = document.querySelector('[data-action="cp-abort"]');
+  if (abortBtn) {
+    abortBtn.textContent = payload.saveError
+      ? 'TORNA AL MENU SENZA SALVARE'
+      : payload.replay
+        ? 'TORNA AL MENU'
+        : 'SALVA E TORNA AL MENU';
+  }
+  const continueBtn = document.querySelector('[data-action="continue-mission"]');
+  if (continueBtn) {
+    continueBtn.disabled = !!payload.saveError;
+    const label = continueBtn.querySelector('span') || continueBtn;
+    label.textContent = payload.replay ? 'TORNA AL MENU' : 'CONTINUA MISSIONE';
+  }
   showScreen('screen-checkpoint');
   audio.sfx('checkpoint');
 }
@@ -551,7 +873,10 @@ function showGameOver(summary) {
 
 function retryCheckpoint() {
   const z = Math.min(ZONES.length - 1, session.zoneIdx);
-  startZone(z);
+  startZone(z, {
+    intent: session.intent || 'resume',
+    restoreHull: session.intent !== 'replay',
+  });
 }
 
 /* ---------------- SISTEMA NARRATIVO ---------------- */
@@ -563,6 +888,7 @@ function playChapterBriefing(chapter, after, opts = {}) {
   hideScreens();
   mode = 'briefing';
   audio.setMusicMode('menu');
+  audio.sfx('ui');
   briefing.start(ch, {
     nickname: gameState.nickname,
     replay: !!opts.replay,
@@ -589,6 +915,8 @@ function handleMissionComplete(payload) {
 
 function continueAfterCheckpoint() {
   const payload = lastCheckpointPayload;
+  if (payload?.saveError) { audio.sfx('error'); return; }
+  if (payload?.replay) { showMenu(); return; }
   const chapter = payload ? Math.min(6, payload.zoneIdx + 1) : 1;
   if (payload && !gameState.hasBriefing(chapter)) {
     playChapterBriefing(chapter, () => {
@@ -612,7 +940,10 @@ function openCommandCenter(returnTo = 'pause') {
   hideScreens();
   showScreen('screen-command');
   mode = 'command';
-  command.open();
+  // L'ingresso 2D riusa il fotogramma d'arrivo del corridoio: la sala non
+  // appare più come un taglio netto dopo il briefing.
+  const arrivalFrame = briefing?.captureArrivalFrame?.() || null;
+  command.open(arrivalFrame);
   audio.sfx('ui');
 }
 
@@ -843,6 +1174,7 @@ function openSettings(returnTo = 'menu') {
   $('out-comms').textContent = `${Math.round(s.comms * 100)}%`;
   $('quality').value = s.quality;
   $('invert-y').checked = !!s.invertY;
+  $('reduced-motion').checked = !!s.reducedMotion;
   $('setting-nickname').value = gameState.nickname;
   renderKeybindings();
   if (returnTo === 'pause' && session.active) session.setPaused(true);
@@ -858,10 +1190,12 @@ function saveSettings() {
   s.comms = Number($('vol-comms').value) / 100;
   s.quality = $('quality').value;
   s.invertY = $('invert-y').checked;
+  s.reducedMotion = $('reduced-motion').checked;
   const nickRaw = ($('setting-nickname').value || '').trim().toUpperCase();
   if (/^[A-Z0-9_-]{2,14}$/.test(nickRaw)) gameState.nickname = nickRaw;
   gameState.save();
   input.setBindings(s.bindings);
+  applyMotionPreference();
   renderManual();
   renderTutorialKeys();
   audio.applyVolumes(s);
@@ -981,6 +1315,7 @@ function isDeepDiscovery() {
 }
 
 function showFinaleScreen() {
+  if (!gameState.data.endingSeen) gameState.markEndingSeen();
   mode = 'finale';
   hideScreens();
   hud.hide();
@@ -993,11 +1328,11 @@ function showFinaleScreen() {
   const snap = narrativeSnapshot(gameState);
   const base = deep
     ? fmt(
-      `Comandante {name}, ha ascoltato tutte le voci che la fascia conservava. La missione A.F.-01 è conclusa, ma ciò che ha scoperto cambia la storia dell'esplorazione umana: il Faro non era diretto alla Terra. Era un invito. E oltre Giove, qualcuno ha risposto.`,
+      `Comandante {name}, ha ascoltato tutte le voci che la fascia conservava. La missione A.F.-01 è conclusa, ma ciò che ha scoperto cambia la storia dell'esplorazione umana: il Faro puntava verso la Terra, ma non era un ordine. Era un invito. E oltre Giove, qualcuno ha risposto.`,
       gameState.nickname,
     )
     : fmt(
-      `Comandante {name}, la missione A.F.-01 è conclusa. La struttura resta in silenzio davanti a Giove, e il segnale che vi ha condotto fin qui ha lasciato una sola certezza: non era diretto alla Terra. Era diretto a voi.`,
+      `Comandante {name}, la missione A.F.-01 è conclusa. La struttura resta in silenzio oltre Giove, e il segnale che vi ha condotto fin qui puntava verso la Terra, ma non era un ordine: era un invito rivolto a chi sapeva ascoltare. E voi avete ascoltato.`,
       gameState.nickname,
     );
   const archiveLine = snap.logsCount >= 5
@@ -1053,7 +1388,7 @@ function handleAction(action) {
     case 'settings': openSettings('menu'); break;
     case 'credits': showScreen('screen-credits'); mode = 'menu'; break;
     case 'install-app': promptInstall(); break;
-    case 'hud-manual': if (mode === 'playing') openManual('playing'); break;
+    case 'hud-manual': closeTouchMore(); if (mode === 'playing') openManual('playing'); break;
     case 'pause-archive': openArchive('comms', 'pause'); break;
     case 'pause-manual': openManual('pause'); break;
     case 'cp-manual': openManual('checkpoint'); break;
@@ -1071,6 +1406,11 @@ function handleAction(action) {
       break;
     case 'sim-start': simulator.start(); break;
     case 'sim-reset': simulator.reset(); break;
+    case 'sim-pause': simulator.togglePause(); break;
+    case 'sim-approach': simulator.press('approach'); break;
+    case 'sim-repair': simulator.press('repair'); break;
+    case 'touch-more': toggleTouchMore(); break;
+    case 'hud-context': handleHudContext(); break;
     case 'reset-bindings':
       bindingCapture = null;
       input.enabled = true;
@@ -1115,12 +1455,21 @@ function handleAction(action) {
     case 'cp-hangar': openHangar('checkpoint', 'checkpoint'); break;
     case 'cp-abort': session.stop(); showMenu(); break;
     case 'retry-checkpoint': retryCheckpoint(); break;
+    case 'cp-retry-save': session.retryCheckpointSave(); break;
+    case 'diag-retry': retryRuntime(); break;
+    case 'diag-manual': openManual('diagnostic'); break;
+    case 'diag-reload': window.location.reload(); break;
+    case 'save-error-retry':
+      if (gameState.save()) hideSaveError();
+      else showSaveError(gameState.lastSaveError);
+      break;
+    case 'save-error-close': hideSaveError(); break;
     case 'gameover-menu': session.stop(); showMenu(); break;
     case 'close-map': closeMap(); break;
-    case 'hud-map': openMap('playing'); break;
-    case 'hud-repair': if (mode === 'playing') session.startRepair(); break;
-    case 'hud-view': if (mode === 'playing') session.toggleCockpit(); break;
-    case 'hud-pause': if (mode === 'playing') showPauseScreen(); break;
+    case 'hud-map': closeTouchMore(); openMap('playing'); break;
+    case 'hud-repair': if (mode === 'playing') session.toggleRepair(); break;
+    case 'hud-view': closeTouchMore(); if (mode === 'playing') session.toggleCockpit(); break;
+    case 'hud-pause': closeTouchMore(); if (mode === 'playing') showPauseScreen(); break;
     case 'skip-cinematic': cinematics.skip(); break;
     case 'replay-ending':
       mode = 'cinematic';
@@ -1151,7 +1500,7 @@ $('chapters-list')?.addEventListener('click', (e) => {
   if (!card || card.classList.contains('locked')) return;
   const idx = Number(card.dataset.zone);
   if (!Number.isInteger(idx)) return;
-  startZone(idx);
+  startZone(idx, { intent: idx < gameState.data.checkpoint ? 'replay' : 'resume' });
 });
 
 $('archive-items')?.addEventListener('click', (e) => {
@@ -1241,6 +1590,13 @@ window.addEventListener('keydown', (e) => {
     else if (helpKey) openManual('playing');
     return;
   }
+  if (mode === 'manual') {
+    // In addestramento ESC/PAUSA sospende il percorso; CHIUDI esce dal manuale.
+    if (pauseKey || e.code === 'Escape') {
+      if (!simulator.handleEscape()) closeManual();
+    }
+    return;
+  }
   if (pauseKey || e.code === 'Escape') {
     if (mode === 'paused') togglePause(false);
     else if (mode === 'map') closeMap();
@@ -1255,8 +1611,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  cinematics.resize();
-  briefing.resize();
+  cinematics?.resize();
+  briefing?.resize();
   if (mode === 'command') command.resize();
   if (mode === 'map') mapView.resize();
   if (mode === 'hangar') hangar.resize();
@@ -1274,8 +1630,14 @@ function initAudioOnce() {
 /* ---------------- LOOP ---------------- */
 let lastTime = performance.now();
 function loop(now) {
-  const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+  const realDt = Math.min(0.2, (now - lastTime) / 1000 || 0.016);
+  const dt = Math.min(0.05, realDt);
   lastTime = now;
+  if (mode !== lastLoopMode) {
+    lastLoopMode = mode;
+    simAccumulator = 0;
+  }
+  let scene3dMs = 0;
 
   switch (mode) {
     case 'menu':
@@ -1284,8 +1646,25 @@ function loop(now) {
       engine.render();
       break;
     case 'playing':
-      session.update(dt);
-      engine.render();
+      // Passo fisso: 15, 30 e 60 Hz arrivano alla stessa simulazione. Il
+      // catch-up e' limitato per non trasformare un frame lungo in spirale.
+      simAccumulator += realDt;
+      let steps = 0;
+      while (simAccumulator >= FIXED_STEP && steps < MAX_CATCHUP_STEPS && mode === 'playing') {
+        session.update(FIXED_STEP);
+        simAccumulator -= FIXED_STEP;
+        steps += 1;
+      }
+      if (steps === MAX_CATCHUP_STEPS) simAccumulator = Math.min(simAccumulator, FIXED_STEP);
+      {
+        const renderStart = performance.now();
+        engine.render();
+        scene3dMs = performance.now() - renderStart;
+        perf.frame(realDt * 1000);
+        perf.phase('radar', hud.profile.radar || 0);
+        perf.phase('dom', hud.profile.dom || 0);
+        perf.phase('scene3d', scene3dMs);
+      }
       break;
     case 'paused':
     case 'checkpoint':
@@ -1327,11 +1706,23 @@ function loop(now) {
   // archivio e filmati usano la stessa partitura epico-scientifica.
   if (mode !== 'playing') audio.update(dt, { danger: 0, active: false });
 
-  input.endFrame();
+  // In manuale il simulatore consuma le pressioni nel proprio tick: qui non
+  // vanno cancellate prima che le legga.
+  if (mode !== 'manual') input.endFrame();
+  if (mode === 'playing' && perf.count() >= 90) {
+    const target = input.touchDevice ? 33.3 : 16.7;
+    if (perf.p95('frame') > target * 1.06) engine?.degradeQuality?.();
+  }
   requestAnimationFrame(loop);
 }
 
-boot();
+$('boot-retry')?.addEventListener('click', () => tryBoot());
+$('boot-reload')?.addEventListener('click', () => window.location.reload());
+$('boot-manual')?.addEventListener('click', () => openManual('boot'));
+gameState.onSaveError((info) => showSaveError(info));
+gameState.onSaveSuccess(() => hideSaveError());
+if (gameState.lastSaveError) showSaveError(gameState.lastSaveError);
+tryBoot();
 
 /* evita menu contestuale durante il volo */
 document.addEventListener('contextmenu', (e) => {
@@ -1342,10 +1733,20 @@ document.addEventListener('contextmenu', (e) => {
 if (import.meta.env.DEV) {
   window.__AF = {
     get mode() { return mode; },
-    session, gameState, engine, cinematics, hud, audio, input, mapView, hangar, simulator,
-    briefing, command,
+    get session() { return session; },
+    get engine() { return engine; },
+    get cinematics() { return cinematics; },
+    get briefing() { return briefing; },
+    gameState, hud, audio, input, mapView, hangar, simulator,
+    command,
     startZone, showMenu, openMap, closeMap, openManual, closeManual, openArchive,
     openSettings, showFinaleScreen, openHangar, openCommandCenter, closeCommandCenter,
     playChapterBriefing, handleMissionComplete, continueAfterCheckpoint, replayChapterBriefing,
+    loseWebGLContext: () => engine?.simulateContextLoss?.(),
+    retryRuntime, showDiagnosticScreen, resumePlan: () => gameState.resumePlan(),
+    perf: () => perf.snapshot(),
+    perfReset: () => perf.reset(),
+    fixedStep: FIXED_STEP,
+    maxCatchupSteps: MAX_CATCHUP_STEPS,
   };
 }

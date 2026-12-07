@@ -2,6 +2,7 @@
    SHIP — modello procedurale e fisica di volo
    ========================================================= */
 import * as THREE from 'three';
+import { rngFor } from '../core/rng.js';
 
 function flameMaterial(color) {
   return new THREE.MeshBasicMaterial({
@@ -186,9 +187,12 @@ function makeGlow() {
 }
 
 export class Ship {
-  constructor(engine, state) {
+  constructor(engine, state, seed = 0xA57E2167) {
     this.engine = engine;
     this.state = state;
+    this.seed = seed >>> 0;
+    this.rng = rngFor(this.seed, 3);
+    this.simTime = 0;
     this.model = createShipModel(state.data.cosmetics);
     engine.scene.add(this.model);
     this.pos = new THREE.Vector3(0, 0, 0);
@@ -200,11 +204,13 @@ export class Ship {
     this.alive = true;
     this.boosting = false;
     this.shieldActive = false;
+    this.emergency = false;
     this.invuln = 0;
     this.hitFlash = 0;
     this.instability = 0;
     this.scanning = false;
     this.mode = 'cruise';
+    this.emergency = false;
     this.stabilizing = false;
     this.energyLocked = false;
     this.repairing = false;
@@ -226,6 +232,8 @@ export class Ship {
   reset(zStart = 0, zoneIndex = 0, keepHull = true) {
     const st = this.state;
     this.zoneIndex = zoneIndex;
+    this.simTime = 0;
+    this.rng = rngFor(this.seed, (zoneIndex + 1) * 43);
     // startZ resta l'origine del settore: se si riparte da un checkpoint
     // intermedio, la posizione negativa fa crescere subito la distanza percorsa.
     this.startZ = 0;
@@ -266,6 +274,11 @@ export class Ship {
   }
 
   shieldMesh() { return this.model.userData.parts.shieldMesh; }
+
+  setSeed(seed) {
+    this.seed = (Number(seed) || 0) >>> 0;
+    this.rng = rngFor(this.seed, 3);
+  }
 
   applyCosmetics(cos) { this.model.userData.applyCosmetics?.(cos); }
 
@@ -346,6 +359,7 @@ export class Ship {
 
   update(dt, ctrl, limits) {
     if (!this.alive) return;
+    this.simTime += dt;
     const st = this.state;
     this.invuln = Math.max(0, this.invuln - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
@@ -408,6 +422,7 @@ export class Ship {
     this.mode = ctrl.repair ? 'repair' : orbitActive ? 'orbit' : maneuver ? 'maneuver' : ctrl.emergency ? 'emergency' : 'cruise';
 
     this.boosting = false;
+    this.emergency = !!ctrl.emergency && !ctrl.repair && !orbitActive;
     if (ctrl.boost && !this.energyLocked && !this.repairing && this.boostCharge > 1 && this.energy > 2) {
       this.boosting = true;
       this.mode = 'emergency';
@@ -434,8 +449,8 @@ export class Ship {
     this.vx += (steerX * strafe - this.vx) * response;
     this.vy += (steerY * strafe * 0.82 - this.vy) * response;
     if (this.instability > 0.05) {
-      this.vx += (Math.random() - 0.5) * 18 * dt * this.instability;
-      this.vy += (Math.random() - 0.5) * 15 * dt * this.instability;
+      this.vx += (this.rng() - 0.5) * 18 * dt * this.instability;
+      this.vy += (this.rng() - 0.5) * 15 * dt * this.instability;
     }
 
     /* ---- anomalia gravitazionale e stabilizzazione ---- */
@@ -444,7 +459,7 @@ export class Ship {
     this.stabilizing = !!(ctrl.stabilize && !this.energyLocked && !this.repairing && this.energy > 1 && this.anomalyIntensity > 0.03);
     if (this.anomalyIntensity > 0.03) {
       const damp = this.stabilizing ? 0.1 : 1;
-      const now = performance.now();
+      const now = this.simTime * 1000;
       const seed = anomaly.seed || 0;
       const nx = anomaly.x || 0;
       const ny = anomaly.y || 0;
@@ -452,15 +467,15 @@ export class Ship {
       const swirl = Math.sin(now * 0.0019 + seed);
       // Spinta laterale forte e tangenziale: anche centrando il campo la nave
       // deriva, ruota e perde precisione finché Q non la stabilizza.
-      this.vx += (nx * 175 - nz * 140 * swirl + (Math.random() - 0.5) * 190) * this.anomalyIntensity * dt * damp;
-      this.vy += (ny * 155 + Math.sin(now * 0.0023 + seed) * 140 + (Math.random() - 0.5) * 165) * this.anomalyIntensity * dt * damp;
+      this.vx += (nx * 175 - nz * 140 * swirl + (this.rng() - 0.5) * 190) * this.anomalyIntensity * dt * damp;
+      this.vy += (ny * 155 + Math.sin(now * 0.0023 + seed) * 140 + (this.rng() - 0.5) * 165) * this.anomalyIntensity * dt * damp;
       // Corrente del campo: trascina la nave anche se il pilota controsterza.
       this.vx += Math.cos(now * 0.0013 + seed) * 240 * this.anomalyIntensity * dt * damp;
       this.vy += Math.sin(now * 0.0017 + seed) * 240 * this.anomalyIntensity * dt * damp;
       this.pos.x += Math.cos(now * 0.0011 + seed * 1.7) * 16 * this.anomalyIntensity * dt * damp;
       this.pos.y += Math.sin(now * 0.0015 + seed * 1.3) * 13 * this.anomalyIntensity * dt * damp;
-      this.vx += (Math.random() - 0.5) * 34 * dt * this.instability;
-      this.vy += (Math.random() - 0.5) * 28 * dt * this.instability;
+      this.vx += (this.rng() - 0.5) * 34 * dt * this.instability;
+      this.vy += (this.rng() - 0.5) * 28 * dt * this.instability;
       this.instability = Math.max(this.instability, this.anomalyIntensity * 1.15);
       if (this.stabilizing) {
         this.vx *= Math.max(0, 1 - dt * 5.5);

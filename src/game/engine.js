@@ -139,7 +139,28 @@ function makeGlowTexture() {
 export class Engine {
   constructor(canvas) {
     this.canvas = canvas;
+    this.disposed = false;
+    this.contextLost = false;
+    this.contextLossHandler = null;
+    this.contextRestoreHandler = null;
+    this.onContextLost = (event) => {
+      event.preventDefault();
+      if (this.contextLost) return;
+      this.contextLost = true;
+      this.contextLossHandler?.();
+    };
+    this.onContextRestored = () => {
+      this.contextLost = false;
+      this.contextRestoreHandler?.();
+    };
+    this.onContextCreationError = (event) => {
+      this.contextCreationError = event?.statusMessage || 'Creazione del contesto WebGL non riuscita.';
+    };
+    canvas.addEventListener('webglcontextlost', this.onContextLost, false);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
+    canvas.addEventListener('webglcontextcreationerror', this.onContextCreationError, false);
     this.quality = 'high';
+    this.performanceTier = 0;
     this.time = 0;
     this.menuTime = 0;
     this.menuActive = true;
@@ -183,8 +204,9 @@ export class Engine {
     this.buildMenuScene();
 
     this.onResize = this.resize.bind(this);
+    this.onOrientation = () => setTimeout(this.onResize, 120);
     window.addEventListener('resize', this.onResize);
-    window.addEventListener('orientationchange', () => setTimeout(this.onResize, 120));
+    window.addEventListener('orientationchange', this.onOrientation);
     this.resize();
     this.setZone(0, false);
   }
@@ -466,6 +488,7 @@ export class Engine {
       const dist = 30 + rand() * 90;
       mesh.position.set(Math.cos(ang) * dist, (rand() - 0.5) * 46, Math.sin(ang) * dist - 40);
       mesh.userData.spin = new THREE.Vector3(rand() * 0.2, rand() * 0.2, rand() * 0.2);
+      mesh.userData.decorative = true;
       this.menuGroup.add(mesh);
     }
     // luce dedicata per la scena menu
@@ -588,11 +611,17 @@ export class Engine {
     this.dustOpacity = show ? Math.min(0.7, Math.max(0, speedRatio - 0.35) * 1.1 + (boosting ? 0.25 : 0)) : 0;
   }
 
-  addShake(v) { this.shake = Math.min(1.6, this.shake + v); }
+  addShake(v) {
+    const reduced = document.body.classList.contains('reduce-motion')
+      || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (reduced) return;
+    this.shake = Math.min(1.6, this.shake + v);
+  }
 
   /* ---------------- quality / resize ---------------- */
   setQuality(q) {
     this.quality = q;
+    this.performanceTier = q === 'low' ? 2 : q === 'medium' ? 1 : 0;
     const dpr = window.devicePixelRatio || 1;
     if (q === 'low') {
       this.renderer.setPixelRatio(Math.min(dpr, 1));
@@ -605,10 +634,50 @@ export class Engine {
       this.renderer.setPixelRatio(Math.min(dpr, 2));
       this.stars.geometry.setDrawRange(0, 2600);
     }
+    this.applyPerformanceVisibility();
     this.resize();
   }
 
+  /**
+   * Degrado adattivo nell'ordine richiesto: prima il DPR, poi la polvere,
+   * infine la geometria decorativa. I corpi di gioco restano invariati.
+   */
+  degradeQuality() {
+    if (this.performanceTier >= 3) return false;
+    this.performanceTier += 1;
+    if (this.performanceTier === 1) {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+    }
+    this.applyPerformanceVisibility();
+    this.resize();
+    return true;
+  }
+
+  applyPerformanceVisibility() {
+    const tier = this.performanceTier;
+    if (this.speedDust) this.speedDust.visible = tier < 2;
+    if (this.deepDust) this.deepDust.visible = tier < 2;
+    this.nebulaSprites?.forEach((sp) => { sp.visible = tier < 2; });
+    this.meteors?.forEach((m) => { if (tier >= 2) m.line.visible = false; });
+    // Il preset basso deve restare piu' leggero anche quando il degrado
+    // adattivo non e' ancora scattato; il tier adattivo abbassa solo dopo.
+    let starLimit = 2600;
+    if (this.quality === 'low') starLimit = tier >= 3 ? 700 : 900;
+    else if (this.quality === 'medium') starLimit = tier >= 3 ? 700 : 1700;
+    else if (tier >= 2) starLimit = tier >= 3 ? 700 : 1200;
+    if (this.stars) this.stars.geometry.setDrawRange(0, starLimit);
+    if (this.menuGroup) {
+      let decorative = 0;
+      this.menuGroup.children.forEach((child) => {
+        if (!child.userData.decorative) return;
+        decorative += 1;
+        child.visible = tier < 3 || decorative <= 10;
+      });
+    }
+  }
+
   resize() {
+    if (this.disposed || this.contextLost) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
@@ -618,6 +687,7 @@ export class Engine {
   }
 
   render() {
+    if (this.disposed || this.contextLost) return;
     let ox = 0, oy = 0;
     if (this.shake > 0.001) {
       ox = (Math.random() - 0.5) * this.shake * 2.2;
@@ -630,5 +700,29 @@ export class Engine {
       this.camera.position.x -= ox;
       this.camera.position.y -= oy;
     }
+  }
+
+  /** Per i test e per il pulsante diagnostico: simula una perdita reale. */
+  simulateContextLoss() {
+    if (this.disposed) return false;
+    const gl = this.renderer?.getContext?.();
+    const ext = gl?.getExtension?.('WEBGL_lose_context');
+    if (ext) {
+      ext.loseContext();
+      return true;
+    }
+    this.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    return false;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onOrientation);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost, false);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
+    this.canvas.removeEventListener('webglcontextcreationerror', this.onContextCreationError, false);
+    try { this.renderer?.dispose?.(); } catch (err) { console.warn(err); }
   }
 }

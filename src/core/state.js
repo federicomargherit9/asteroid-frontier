@@ -2,7 +2,10 @@
    PERSISTENT GAME STATE — salvataggi, potenziamenti, risorse
    ========================================================= */
 import { ZONES, TOTAL_CHECKPOINTS, SCIENCE, LOGS } from './story.js';
-import { DEFAULT_BINDINGS, BINDING_ACTIONS, cloneBindings } from './bindings.js';
+import { DEFAULT_BINDINGS, cloneBindings } from './bindings.js';
+
+// Le sei tappe del simulatore: l'ordine è quello del percorso di addestramento.
+export const TRAINING_STAGE_IDS = ['flight', 'collect', 'contact', 'scan', 'repair', 'dock'];
 import { chapterForCheckpoint } from './narrative.js';
 
 export const SAVE_KEY = 'asteroid-frontier-save-v1';
@@ -93,7 +96,7 @@ const DEFAULT_NARRATIVE = () => ({
 });
 
 const DEFAULT_SAVE = () => ({
-  version: 1,
+  version: 2,
   nickname: 'COMANDANTE',
   started: false,
   checkpoint: 0,          // checkpoints completed (0..6)
@@ -101,6 +104,9 @@ const DEFAULT_SAVE = () => ({
   highestZone: 0,
   resources: { crystals: 0, materials: 0, data: 0, samples: 0 },
   hull: 100,
+  // Integrità da usare quando si riparte da un checkpoint. È separata da
+  // `hull`, che durante il volo scende fino a 0 quando la nave viene distrutta.
+  resumeHull: 100,
   upgrades: {
     engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
     ionPower: 1, ionEfficiency: 1, nukeCapacity: 1, targeting: 1,
@@ -108,9 +114,16 @@ const DEFAULT_SAVE = () => ({
   science: [],
   logs: [],
   zoneStars: [0, 0, 0, 0, 0, 0],
+  // Miglior tempo per settore: un replay non cancella un record precedente.
+  zoneBestTimes: [null, null, null, null, null, null],
+  // Ricompense checkpoint già incassate. Serve a impedire premi doppi
+  // quando un settore viene rigiocato dal capitoli.
+  claimedCheckpoints: [],
+  lastCheckpoint: null,
   cosmetics: { hull: '#2c3d58', accent: '#5fe7ff', light: '#5fe7ff' },
   settings: {
     music: 0.55, sfx: 0.8, comms: 0.7, quality: 'auto', invertY: false,
+    reducedMotion: false,
     bindings: cloneBindings(DEFAULT_BINDINGS),
   },
   stats: {
@@ -122,7 +135,7 @@ const DEFAULT_SAVE = () => ({
   manualSeen: false,
   midCheckpoint: null,
   commsLog: [],
-  training: { tried: [] },
+  training: { stages: [] },
   narrative: DEFAULT_NARRATIVE(),
 });
 
@@ -141,6 +154,9 @@ function deepMerge(base, extra) {
 export class GameState {
   constructor() {
     this.data = DEFAULT_SAVE();
+    this.saveErrorListeners = new Set();
+    this.saveSuccessListeners = new Set();
+    this.lastSaveError = null;
     this.load();
   }
 
@@ -151,12 +167,63 @@ export class GameState {
         const parsed = JSON.parse(raw);
         this.data = deepMerge(DEFAULT_SAVE(), parsed);
       }
+      this.migrate();
       this.migrateBindings();
     } catch (err) {
       console.warn('Salvataggio non leggibile, uso un nuovo profilo.', err);
       this.data = DEFAULT_SAVE();
     }
     return this.data;
+  }
+
+  /**
+   * Migrazione tollerante dei profili precedenti. Non riscrive subito il
+   * salvataggio: il profilo resta apribile anche se localStorage è in errore.
+   */
+  migrate() {
+    const d = this.data;
+    d.version = 2;
+    if (!Array.isArray(d.zoneStars)) d.zoneStars = [0, 0, 0, 0, 0, 0];
+    while (d.zoneStars.length < ZONES.length) d.zoneStars.push(0);
+    d.zoneStars.length = ZONES.length;
+    if (!Array.isArray(d.zoneBestTimes)) d.zoneBestTimes = [];
+    while (d.zoneBestTimes.length < ZONES.length) d.zoneBestTimes.push(null);
+    d.zoneBestTimes.length = ZONES.length;
+    if (!Array.isArray(d.claimedCheckpoints)) d.claimedCheckpoints = [];
+    d.claimedCheckpoints = [...new Set(d.claimedCheckpoints.filter((i) => Number.isInteger(i) && i >= 0 && i < ZONES.length))];
+    // Un profilo vecchio non ha la lista dei premi già incassati: i settori
+    // completati hanno già ricevuto la loro ricompensa e non vanno premiati
+    // una seconda volta al replay.
+    if (!d.claimedCheckpoints.length && d.checkpoint > 0) {
+      for (let i = 0; i < Math.min(d.checkpoint, ZONES.length); i += 1) d.claimedCheckpoints.push(i);
+    }
+    if (d.checkpoint >= TOTAL_CHECKPOINTS) d.chapter1Complete = true;
+    if (typeof d.resumeHull !== 'number' || !Number.isFinite(d.resumeHull)) {
+      d.resumeHull = d.hull > 0 ? Math.max(1, Math.min(100, d.hull)) : 100;
+    }
+    if (!d.lastCheckpoint || typeof d.lastCheckpoint !== 'object') d.lastCheckpoint = null;
+    return d;
+  }
+
+  onSaveError(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this.saveErrorListeners.add(listener);
+    return () => this.saveErrorListeners.delete(listener);
+  }
+
+  onSaveSuccess(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this.saveSuccessListeners.add(listener);
+    return () => this.saveSuccessListeners.delete(listener);
+  }
+
+  reportSaveError(err) {
+    const error = err instanceof Error ? err : new Error(String(err || 'Salvataggio non riuscito.'));
+    this.lastSaveError = { error, message: error.message, at: Date.now() };
+    console.warn('Impossibile salvare i progressi.', error);
+    for (const listener of this.saveErrorListeners) {
+      try { listener(this.lastSaveError); } catch (listenerErr) { console.warn(listenerErr); }
+    }
   }
 
   /**
@@ -184,9 +251,13 @@ export class GameState {
   save() {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
+      this.lastSaveError = null;
+      for (const listener of this.saveSuccessListeners) {
+        try { listener(); } catch (listenerErr) { console.warn(listenerErr); }
+      }
       return true;
     } catch (err) {
-      console.warn('Impossibile salvare i progressi.', err);
+      this.reportSaveError(err);
       return false;
     }
   }
@@ -276,7 +347,7 @@ export class GameState {
   }
 
   /** Il diario registra solo eventi reali: scoperte, registrazioni, danni, checkpoint. */
-  addDiary(entry = {}) {
+  recordDiary(entry = {}) {
     if (!entry || !entry.title) return false;
     const n = this.ensureNarrative();
     const last = n.diary[n.diary.length - 1];
@@ -291,8 +362,13 @@ export class GameState {
       at: entry.at || Date.now(),
     });
     if (n.diary.length > 180) n.diary.splice(0, n.diary.length - 180);
-    this.save();
     return true;
+  }
+
+  addDiary(entry = {}) {
+    const added = this.recordDiary(entry);
+    if (added) this.save();
+    return added;
   }
 
   addFragment(fragment = {}) {
@@ -378,8 +454,17 @@ export class GameState {
     return true;
   }
 
-  setMidCheckpoint(zone, distance) {
-    this.data.midCheckpoint = { zone, distance: Math.max(0, Math.round(distance)) };
+  setMidCheckpoint(zone, distance, hull = this.data.hull, time = 0) {
+    const safeHull = Math.max(1, Math.min(100, Math.round(Number(hull) || this.data.hull || 100)));
+    this.data.midCheckpoint = {
+      zone,
+      distance: Math.max(0, Math.round(distance)),
+      hull: safeHull,
+      time: Math.max(0, Number(time) || 0),
+    };
+    // Lo scafo torna danneggiato, ma non con il valore 0 della distruzione:
+    // la ripresa usa l'integrità registrata al checkpoint intermedio.
+    this.data.resumeHull = safeHull;
     this.save();
   }
 
@@ -397,14 +482,17 @@ export class GameState {
   }
 
   /* ---------- addestramento ---------- */
-  trainingTried() {
-    const list = this.data.training?.tried;
-    return Array.isArray(list) ? list.filter((id) => BINDING_ACTIONS.some((a) => a.id === id)) : [];
+  trainingStages() {
+    const list = this.data.training?.stages;
+    if (!Array.isArray(list)) return [];
+    const clean = [...new Set(list)].filter((id) => TRAINING_STAGE_IDS.includes(id));
+    // Mantiene l'ordine del percorso anche se il salvataggio arriva da una versione vecchia.
+    return TRAINING_STAGE_IDS.filter((id) => clean.includes(id));
   }
 
-  saveTrainingTried(list) {
-    const valid = BINDING_ACTIONS.map((a) => a.id);
-    this.data.training = { tried: [...new Set(list)].filter((id) => valid.includes(id)) };
+  saveTrainingStages(list) {
+    const safe = Array.isArray(list) ? list : [];
+    this.data.training = { stages: TRAINING_STAGE_IDS.filter((id) => safe.includes(id)) };
     this.save();
   }
 
@@ -431,12 +519,16 @@ export class GameState {
   get zoneStars() { return this.data.zoneStars; }
 
   /* ---------- resources ---------- */
-  addResources(res = {}) {
+  grantResources(res = {}) {
     for (const key of Object.keys(res)) {
       if (this.data.resources[key] == null) continue;
       this.data.resources[key] += res[key];
     }
     if (res.crystals) this.data.stats.crystals += res.crystals;
+  }
+
+  addResources(res = {}) {
+    this.grantResources(res);
     this.save();
   }
 
@@ -510,11 +602,15 @@ export class GameState {
     this.data.endingSeen = false;
     this.data.chapter1Complete = false;
     this.data.zoneStars = [0, 0, 0, 0, 0, 0];
+    this.data.zoneBestTimes = [null, null, null, null, null, null];
+    this.data.claimedCheckpoints = [];
+    this.data.lastCheckpoint = null;
     this.data.midCheckpoint = null;
     this.data.commsLog = [];
     this.data.narrative = DEFAULT_NARRATIVE();
     this.data.resources = { crystals: 0, materials: 0, data: 0, samples: 0 };
     this.data.hull = 100;
+    this.data.resumeHull = 100;
     this.data.upgrades = {
       engine: 1, shield: 1, maneuver: 1, sensors: 1, booster: 1, repair: 1,
       ionPower: 1, ionEfficiency: 1, nukeCapacity: 1, targeting: 1,
@@ -553,42 +649,203 @@ export class GameState {
     return true;
   }
 
-  /** Records checkpoint completion; returns star rating 1-3. */
-  completeCheckpoint(zoneIdx, results = {}) {
-    const integrity = results.integrity ?? 1;
-    const scans = results.scans ?? 0;
-    const avoided = results.avoided ?? 0;
+  /**
+   * Politica stelle: valutazione del singolo passaggio (integrità, scansioni,
+   * asteroidi evitati). Il salvataggio conserva sempre il risultato migliore.
+   */
+  checkpointStars(results = {}) {
+    const integrity = Number.isFinite(Number(results.integrity)) ? Number(results.integrity) : 1;
+    const scans = Number(results.scans) || 0;
+    const avoided = Number(results.avoided) || 0;
     let stars = 1;
     if (integrity > 0.45 && (scans >= 1 || avoided > 12)) stars = 2;
     if (integrity > 0.7 && scans >= 2 && avoided > 20) stars = 3;
-    this.data.zoneStars[zoneIdx] = Math.max(this.data.zoneStars[zoneIdx] || 0, stars);
-    this.data.checkpoint = Math.min(TOTAL_CHECKPOINTS, Math.max(this.data.checkpoint, zoneIdx + 1));
-    this.data.zone = Math.max(this.data.zone, Math.min(ZONES.length - 1, zoneIdx + 1));
-    this.data.highestZone = Math.max(this.data.highestZone, Math.min(ZONES.length - 1, zoneIdx + 1));
-    this.data.midCheckpoint = null;
-    this.addDiary({
-      kind: 'sector',
-      title: `Settore completato: ${ZONES[zoneIdx]?.title || 'A.F.-01'}`,
-      text: `Checkpoint ${String(zoneIdx + 1).padStart(2, '0')} raggiunto. Dati di volo trasmessi alla base.`,
-      zone: ZONES[zoneIdx]?.name,
-      chapter: Math.min(6, zoneIdx + 1),
-    });
-    this.save();
     return stars;
   }
 
+  /**
+   * Transazione unica di fine settore: progressione, ricompensa, scafo,
+   * stelle, tempo migliore, diario e riepilogo vengono scritti con un solo
+   * setItem. Se il salvataggio fallisce, la memoria torna allo stato
+   * precedente e il chiamante può mostrare l'errore senza lasciare un
+   * checkpoint a metà.
+   */
+  commitCheckpoint(zoneIdx, results = {}) {
+    const idx = Math.max(0, Math.min(ZONES.length - 1, Number(zoneIdx) || 0));
+    const before = JSON.parse(JSON.stringify(this.data));
+    const integrity = Math.max(0, Math.min(1, Number(results.integrity) || 0));
+    const scans = Number(results.scans) || 0;
+    const avoided = Number(results.avoided) || 0;
+    const runStars = this.checkpointStars({ integrity, scans, avoided });
+    const replay = !!results.replay;
+    const final = !!results.final && !replay;
+    const time = Math.max(0, Number(results.time) || 0);
+    const previousBestTime = this.data.zoneBestTimes?.[idx];
+    const bestTime = previousBestTime == null ? time : Math.min(previousBestTime, time);
+    const newTimeRecord = previousBestTime == null || time < previousBestTime - 0.001;
+    const previousStars = this.data.zoneStars?.[idx] || 0;
+    const bestStars = Math.max(previousStars, runStars);
+    const alreadyClaimed = (this.data.claimedCheckpoints || []).includes(idx);
+    let reward = null;
+
+    try {
+      this.data.zoneStars[idx] = bestStars;
+      this.data.zoneBestTimes[idx] = bestTime;
+      if (!replay) {
+        // Salva l'integrità reale del checkpoint: è il valore con cui si riparte
+        // dopo una distruzione, non lo 0 scritto al momento dell'esplosione.
+        this.data.resumeHull = Math.max(1, Math.min(100, Math.round(integrity * 100)));
+        if (Number.isFinite(Number(results.hull))) {
+          this.data.hull = Math.max(1, Math.min(100, Math.round(Number(results.hull))));
+        }
+        this.data.checkpoint = Math.min(TOTAL_CHECKPOINTS, Math.max(this.data.checkpoint, idx + 1));
+        this.data.zone = Math.max(this.data.zone, Math.min(ZONES.length - 1, idx + 1));
+        this.data.highestZone = Math.max(this.data.highestZone, Math.min(ZONES.length - 1, idx + 1));
+        this.ensureNarrative().chapter = Math.max(this.data.narrative.chapter || 1, Math.min(6, idx + 1));
+        this.data.midCheckpoint = null;
+      }
+      this.recordDiary({
+        kind: 'sector',
+        title: `${replay ? 'Settore rigiocato' : 'Settore completato'}: ${ZONES[idx]?.title || 'A.F.-01'}`,
+        text: replay
+          ? `Checkpoint ${String(idx + 1).padStart(2, '0')} raggiunto in replay. Nessun premio duplicato.`
+          : `Checkpoint ${String(idx + 1).padStart(2, '0')} raggiunto. Dati di volo trasmessi alla base.`,
+        zone: ZONES[idx]?.name,
+        chapter: Math.min(6, idx + 1),
+      });
+
+      // La ricompensa checkpoint è una tantum per settore, anche se il
+      // giocatore rigioca il capitolo. Scienza e relitti hanno già i propri
+      // guardiani di unicità.
+      if (!replay && !alreadyClaimed && results.reward && Object.keys(results.reward).length) {
+        reward = { ...results.reward };
+        this.grantResources(reward);
+        this.data.claimedCheckpoints.push(idx);
+      }
+
+      if (final) {
+        this.data.chapter1Complete = true;
+        this.data.endingSeen = true;
+        this.data.checkpoint = TOTAL_CHECKPOINTS;
+        this.recordDiary({
+          kind: 'sector',
+          title: 'Campagna A.F.-01 completata',
+          text: 'Il Faro è stato raggiunto. Il secondo segnale resta oltre Giove.',
+          zone: 'IL FARO',
+          chapter: 6,
+        });
+      }
+
+      const summary = results.summary ? {
+        ...results.summary,
+        checkpoint: this.data.checkpoint,
+        progress: Math.round(this.progress * 100),
+        resources: { ...this.data.resources },
+        stars: this.data.zoneStars.reduce((a, b) => a + b, 0),
+        integrity: Math.round(integrity * 100),
+        starsThisRun: runStars,
+        bestTime,
+      } : null;
+      this.data.lastCheckpoint = {
+        zoneIdx: idx,
+        stars: bestStars,
+        runStars,
+        time,
+        bestTime,
+        newTimeRecord,
+        replay,
+        final,
+        reward,
+        alreadyClaimed,
+        summary,
+        at: Date.now(),
+      };
+
+      if (!this.save()) {
+        this.data = before;
+        return {
+          ok: false,
+          error: this.lastSaveError?.error || new Error('Salvataggio checkpoint non riuscito.'),
+          stars: previousStars,
+          runStars,
+          bestTime: previousBestTime,
+          replay,
+          reward: null,
+        };
+      }
+
+      return {
+        ok: true,
+        stars: bestStars,
+        previousStars,
+        runStars,
+        time,
+        bestTime,
+        newTimeRecord,
+        replay,
+        final,
+        reward,
+        alreadyClaimed,
+        summary,
+        payload: { ...this.data.lastCheckpoint },
+      };
+    } catch (err) {
+      this.data = before;
+      this.reportSaveError(err);
+      return {
+        ok: false,
+        error: err,
+        stars: previousStars,
+        runStars,
+        bestTime: previousBestTime,
+        replay,
+        reward: null,
+      };
+    }
+  }
+
+  /** Compatibilità con i chiamanti precedenti: restituisce le stelle migliori. */
+  completeCheckpoint(zoneIdx, results = {}) {
+    const result = this.commitCheckpoint(zoneIdx, results);
+    return result.ok ? result.stars : (this.data.zoneStars[zoneIdx] || 1);
+  }
+
   finishCampaign() {
-    this.data.chapter1Complete = true;
-    this.data.endingSeen = true;
-    this.data.checkpoint = TOTAL_CHECKPOINTS;
-    this.addDiary({
-      kind: 'sector',
-      title: 'Campagna A.F.-01 completata',
-      text: 'Il Faro è stato raggiunto. Il secondo segnale resta oltre Giove.',
-      zone: 'IL FARO',
-      chapter: 6,
+    const idx = ZONES.length - 1;
+    const result = this.commitCheckpoint(idx, {
+      integrity: 1,
+      scans: 0,
+      avoided: 0,
+      time: 0,
+      final: true,
     });
-    this.save();
+    return result.ok;
+  }
+
+  markEndingSeen() {
+    if (this.data.endingSeen) return true;
+    const before = JSON.parse(JSON.stringify(this.data));
+    this.data.endingSeen = true;
+    if (this.save()) return true;
+    this.data = before;
+    return false;
+  }
+
+  /**
+   * Piano di ingresso esplicito: ripresa dal checkpoint, briefing mancante,
+   * ending o rientro nella schermata finale. Il replay è scelto a parte.
+   */
+  resumePlan() {
+    if (this.data.chapter1Complete || this.data.checkpoint >= TOTAL_CHECKPOINTS) {
+      if (!this.hasBriefing(6)) return { kind: 'briefing-finale', chapter: 6 };
+      if (!this.data.endingSeen) return { kind: 'ending' };
+      return { kind: 'finale' };
+    }
+    const chapter = Math.min(6, this.data.checkpoint);
+    if (chapter > 0 && !this.hasBriefing(chapter)) {
+      return { kind: 'briefing', chapter, zone: this.resumeZone() };
+    }
+    return { kind: 'resume', zone: this.resumeZone() };
   }
 
   isZoneUnlocked(idx) {

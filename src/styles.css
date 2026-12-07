@@ -112,6 +112,47 @@ html, body {
 .boot-bar i { display: block; height: 100%; width: 0; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); animation: loadBar 1.9s ease-in-out forwards; }
 @keyframes loadBar { to { width: 100%; } }
 .boot-text { font-family: var(--mono); font-size: 10px; letter-spacing: 0.24em; color: var(--muted); }
+.boot-error { text-align: left; }
+.boot-error h2 { margin-top: 4px; }
+.boot-error-steps {
+  margin: 12px 0;
+  padding-left: 18px;
+  color: #a9c6dd;
+  font-size: clamp(11px, 1.2vw, 13px);
+  line-height: 1.6;
+}
+.boot-error-steps li { margin: 4px 0; }
+#boot-error-detail { margin: 10px 0 0; word-break: break-word; }
+
+/* ---------- errori di persistenza ---------- */
+#save-error {
+  position: fixed;
+  z-index: 1200;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 112, 92, 0.7);
+  background: rgba(28, 9, 12, 0.96);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55), 0 0 22px rgba(255, 90, 70, 0.15);
+  color: #ffd9d1;
+  font-family: var(--mono);
+}
+#save-error.hidden { display: none !important; }
+.save-error-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.save-error-copy b { color: #ff8c7a; font-size: 10px; letter-spacing: 0.16em; }
+.save-error-copy span { font-size: 10px; line-height: 1.4; word-break: break-word; }
+.save-error-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+.save-error-actions .btn { padding: 8px 10px; font-size: 9px; }
+@media (max-width: 560px) {
+  #save-error { align-items: stretch; flex-direction: column; gap: 9px; }
+  .save-error-actions .btn { flex: 1; }
+}
 
 /* ---------- menu ---------- */
 #screen-menu { align-items: stretch; justify-content: center; padding: clamp(16px, 3vw, 44px); }
@@ -446,9 +487,9 @@ html, body {
 .qbtn:hover { color: var(--cyan); border-color: var(--cyan); }
 
 /* reticle / scan */
-#reticle { position: fixed; left: 50%; top: 48%; transform: translate(-50%, -50%); width: 64px; height: 64px; pointer-events: none; z-index: 11; }
-#reticle span { position: absolute; inset: 0; border: 1px solid rgba(95, 231, 255, 0.5); transform: rotate(45deg); animation: blink 1.4s infinite; }
-#reticle em { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); font-style: normal; font-family: var(--mono); font-size: 8px; letter-spacing: 0.2em; color: var(--cyan); white-space: nowrap; }
+#reticle { position: fixed; left: 50%; top: 48%; transform: translate(-50%, -50%); width: 44px; height: 44px; pointer-events: none; z-index: 11; }
+#reticle span { position: absolute; inset: 0; border: 1px solid rgba(95, 231, 255, 0.42); transform: rotate(45deg); animation: blink 1.4s infinite; }
+#reticle em { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); font-style: normal; font-family: var(--mono); font-size: 7px; letter-spacing: 0.18em; color: var(--cyan); white-space: nowrap; }
 #reticle.nuke span { border-color: rgba(255, 154, 60, 0.8); }
 
 #scan-prompt { position: fixed; left: 50%; bottom: 26%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: rgba(4, 14, 26, 0.8); border: 1px solid rgba(95, 231, 255, 0.4); z-index: 12; }
@@ -503,7 +544,7 @@ html, body {
 .toast.out { opacity: 0; transition: opacity 0.4s ease; }
 
 /* warnings */
-#warnings { position: fixed; left: 50%; top: 30%; transform: translateX(-50%); z-index: 12; font-family: var(--mono); font-size: 11px; letter-spacing: 0.3em; color: var(--danger); text-shadow: 0 0 18px rgba(255, 77, 94, 0.7); animation: blink 0.7s infinite; text-align: center; }
+#warnings { position: fixed; left: 50%; top: 30%; transform: translateX(-50%); z-index: 12; max-width: min(92vw, 680px); pointer-events: none; padding: 4px 9px; background: rgba(3, 10, 18, 0.76); border-left: 2px solid rgba(255, 77, 94, 0.55); border-right: 2px solid rgba(255, 77, 94, 0.55); font-family: var(--mono); font-size: 11px; line-height: 1.45; letter-spacing: 0.24em; color: var(--danger); text-shadow: 0 0 18px rgba(255, 77, 94, 0.7), 0 1px 3px #000; animation: blink 0.7s infinite; text-align: center; }
 #hud-hint { position: fixed; left: 50%; bottom: 34%; transform: translateX(-50%); z-index: 11; font-family: var(--mono); font-size: 9px; letter-spacing: 0.16em; color: rgba(215, 236, 255, 0.6); text-align: center; max-width: 80vw; }
 
 #boss-banner { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 13; text-align: center; padding: 10px 26px; background: rgba(30, 8, 14, 0.7); border-top: 1px solid rgba(255, 77, 94, 0.5); border-bottom: 1px solid rgba(255, 77, 94, 0.5); animation: fadeUp 0.4s ease; }
@@ -773,7 +814,7 @@ body.touch-device .sys { grid-template-columns: 44px 1fr 24px; gap: 5px; font-si
 .bar.sim-bar { height: 4px; margin: 0; background: rgba(95, 231, 255, 0.12); }
 .bar.sim-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #1f7f9a, var(--cyan)); box-shadow: 0 0 8px rgba(95, 231, 255, 0.6); transition: width 0.25s ease; }
 .sim-checklist { display: flex; flex-direction: column; gap: 3px; max-height: clamp(190px, 27vh, 280px); overflow: auto; padding-right: 4px; }
-.sim-chip { display: flex; align-items: center; gap: 8px; padding: 4px 7px; border: 1px solid rgba(95, 231, 255, 0.1); background: rgba(6, 18, 30, 0.7); color: var(--muted); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; }
+.sim-chip { display: flex; align-items: center; gap: 8px; padding: 4px 7px; border: 1px solid rgba(95, 231, 255, 0.1); background: rgba(6, 18, 30, 0.7); color: var(--muted); font: inherit; text-align: left; cursor: pointer; touch-action: none; transition: border-color 0.15s ease, color 0.15s ease; }
 .sim-chip::before { content: '·'; flex: 0 0 auto; width: 8px; font-family: var(--mono); font-size: 9px; color: var(--cyan-dim); }
 .sim-chip:hover { border-color: rgba(95, 231, 255, 0.4); color: var(--text); }
 .sc-label { flex: 1 1 auto; min-width: 0; font-size: 8px; line-height: 1.3; letter-spacing: 0.02em; }
@@ -819,13 +860,20 @@ body.touch-device .sc-touch { display: block; }
 
 .energy-lock { grid-column: 1 / -1; justify-self: start; display: inline-block; margin-left: 0; padding: 1px 4px; border: 1px solid rgba(255, 154, 60, 0.6); color: var(--orange); font-family: var(--mono); font-size: 5.5px; letter-spacing: 0.1em; white-space: nowrap; animation: blink 1.2s infinite; }
 #repair-panel { position: fixed; left: 18px; top: 22%; z-index: 12; width: 240px; padding: 9px 11px; background: rgba(24, 12, 6, 0.9); border: 1px solid rgba(255, 154, 60, 0.6); pointer-events: none; }
+#repair-panel.blocked { border-color: rgba(255, 77, 94, 0.52); background: rgba(26, 10, 12, 0.92); }
+#repair-panel.active { border-color: var(--orange); box-shadow: 0 0 24px rgba(255, 154, 60, 0.18); }
 .rp-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.14em; color: var(--orange); }
 .rp-head b { color: var(--text); }
+.rp-e { margin-top: 2px; font-family: var(--mono); font-size: 8px; letter-spacing: 0.06em; color: var(--green); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-reason { margin: 4px 0 5px; font-family: var(--mono); font-size: 6.4px; line-height: 1.45; letter-spacing: 0.06em; color: #ffd0a0; }
+.rp-row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-family: var(--mono); font-size: 6.2px; letter-spacing: 0.05em; color: var(--muted); }
+.rp-row span { color: var(--cyan-dim); }
+.rp-row b { color: var(--text); font-weight: 500; font-size: 6.8px; text-align: right; }
 .bar.rp-bar { height: 5px; margin: 6px 0 5px; background: rgba(255, 154, 60, 0.16); }
 .bar.rp-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8a4210, var(--orange)); box-shadow: 0 0 8px rgba(255, 154, 60, 0.6); }
 #rp-state { font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.08em; color: #ffd0a0; }
 .radar-hint { margin-top: 4px; font-family: var(--mono); font-size: 5.8px; letter-spacing: 0.1em; color: var(--cyan-dim); text-align: center; }
-#target-panel { position: fixed; right: 18px; top: 224px; z-index: 12; width: 196px; padding: 8px 10px; background: rgba(6, 18, 30, 0.9); border: 1px solid rgba(95, 231, 255, 0.45); pointer-events: none; }
+#target-panel { position: fixed; right: 18px; top: 210px; z-index: 12; width: 220px; padding: 8px 10px; background: rgba(6, 18, 30, 0.9); border: 1px solid rgba(95, 231, 255, 0.45); pointer-events: none; }
 #target-panel.locked { border-color: rgba(95, 231, 255, 0.9); background: linear-gradient(160deg, rgba(7, 32, 48, 0.95), rgba(4, 14, 24, 0.9)); box-shadow: 0 0 0 1px rgba(95, 231, 255, 0.12), 0 0 26px rgba(95, 231, 255, 0.22); animation: targetLock 0.32s ease; }
 @keyframes targetLock { from { box-shadow: 0 0 0 1px rgba(95, 231, 255, 0.6), 0 0 34px rgba(95, 231, 255, 0.55); } to { box-shadow: 0 0 0 1px rgba(95, 231, 255, 0.12), 0 0 26px rgba(95, 231, 255, 0.22); } }
 .tp-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.12em; color: var(--cyan); }
@@ -833,14 +881,25 @@ body.touch-device .sc-touch { display: block; }
 .tp-name { margin-top: 4px; font-size: 9.5px; line-height: 1.35; color: var(--text); }
 .tp-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 5px; font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.06em; color: var(--muted); }
 .tp-foot b { color: var(--green); font-size: 8px; }
-.sensor-panel { position: fixed; right: 18px; top: 46%; z-index: 12; width: 190px; padding: 8px 10px; background: rgba(6, 16, 28, 0.85); border: 1px solid rgba(255, 154, 60, 0.4); pointer-events: none; }
+.tp-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-family: var(--mono); font-size: 6.2px; letter-spacing: 0.05em; color: var(--cyan-dim); }
+.tp-meta span:last-child { color: var(--green); text-align: right; }
+.tp-orbit { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(95, 231, 255, 0.16); }
+.tp-orbit.hidden { display: none; }
+.tp-orbit-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 6.2px; letter-spacing: 0.1em; color: var(--cyan-dim); }
+.tp-orbit-head b { color: var(--green); font-weight: 500; }
+.tp-orbit-name { margin-top: 3px; font-size: 8.5px; line-height: 1.3; color: var(--text); }
+.tp-orbit-action { margin-top: 3px; font-family: var(--mono); font-size: 6.2px; line-height: 1.4; letter-spacing: 0.05em; color: var(--green); }
+#boost-state { grid-column: 1 / -1; font-family: var(--mono); font-size: 6.4px; letter-spacing: 0.08em; color: var(--violet); }
+#boost-state[data-state="boost"] { color: var(--orange); animation: blink 0.9s infinite; }
+#boost-state[data-state="emergency"] { color: #ffc08a; }
+.sensor-panel { position: fixed; right: 18px; top: 52%; z-index: 12; width: 190px; padding: 8px 10px; background: rgba(6, 16, 28, 0.85); border: 1px solid rgba(255, 154, 60, 0.4); pointer-events: none; }
 .sensor-panel.danger { border-color: rgba(255, 77, 94, 0.7); box-shadow: 0 0 22px rgba(255, 77, 94, 0.2); }
 .sp-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.12em; color: var(--orange); }
 .sp-head b { color: var(--danger); }
 #sensor-text { margin-top: 4px; font-family: var(--mono); font-size: 10px; color: var(--text); }
 .sp-note { margin-top: 5px; font-family: var(--mono); font-size: 6.5px; color: var(--muted); letter-spacing: 0.08em; }
 
-.anomaly-panel { position: fixed; right: 18px; top: 56%; z-index: 12; width: 190px; padding: 8px 10px; background: rgba(18, 8, 30, 0.86); border: 1px solid rgba(178, 124, 255, 0.5); pointer-events: none; }
+.anomaly-panel { position: fixed; right: 18px; top: 62%; z-index: 12; width: 190px; padding: 8px 10px; background: rgba(18, 8, 30, 0.86); border: 1px solid rgba(178, 124, 255, 0.5); pointer-events: none; }
 .anomaly-panel.stabilized { border-color: rgba(85, 230, 165, 0.7); }
 .ap-head { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.12em; color: var(--violet); }
 .ap-head b { color: var(--text); }
@@ -848,6 +907,7 @@ body.touch-device .sc-touch { display: block; }
 .bar.anomaly i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6a2fa8, var(--violet)); box-shadow: 0 0 8px rgba(178, 124, 255, 0.7); }
 .anomaly-panel.stabilized .bar.anomaly i { background: linear-gradient(90deg, #1b6b4a, var(--green)); }
 #anomaly-state { font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.06em; color: var(--muted); }
+#anomaly-cost { margin-top: 3px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.04em; color: var(--cyan); }
 
 .map-objective { margin-top: 10px; border: 1px solid rgba(95, 231, 255, 0.16); padding: 9px; background: rgba(6, 18, 30, 0.55); }
 .map-objective b { display: block; font-size: 9.5px; line-height: 1.4; color: var(--cyan); }
@@ -912,13 +972,15 @@ body.touch-device .hud-speed { bottom: 228px; }
   .tp-name { font-size: 8px; }
   .tp-foot { font-size: 6px; }
   .tp-foot b { font-size: 7px; }
-  #sensor-panel { top: 310px; bottom: auto; right: 6px; width: 150px; }
-  #anomaly-panel { top: 386px; bottom: auto; right: 6px; width: 150px; }
+  #sensor-panel { top: 360px; bottom: auto; right: 6px; width: 150px; }
+  #anomaly-panel { top: 432px; bottom: auto; right: 6px; width: 150px; }
   #scan-prompt, #hud-hint { display: none; }
   #comms { bottom: 18%; width: min(330px, 94vw); padding: 7px 9px; }
   #comms-text { font-size: 9.5px; line-height: 1.35; }
   #damage-state { top: 54px; width: 92vw; font-size: 8px; letter-spacing: 0.18em; }
   #repair-panel { top: 202px; left: 6px; width: 176px; }
+  #target-panel { max-width: 46vw; }
+  .tp-orbit-action { font-size: 5.9px; }
   .hud-systems { min-width: 140px; }
   .sys { grid-template-columns: 46px 1fr 24px; }
   .hud-bottom { gap: 3px; }
@@ -928,10 +990,21 @@ body.touch-device .hud-speed { bottom: 228px; }
   /* Touch: l'analisi resta sopra le barre e si può scorrere; i sensori
      duplicati si nascondono per lasciare spazio ai comandi. */
 
-  body.touch-device #sensor-panel, body.touch-device #anomaly-panel { display: none; }
+  body.touch-device #sensor-panel { display: none; }
+  body.touch-device #anomaly-panel { display: block; top: 132px; right: 6px; width: 128px; padding: 4px 6px; }
+  body.touch-device #anomaly-panel .ap-head { font-size: 7px; }
+  body.touch-device #anomaly-panel #anomaly-state { font-size: 6.5px; line-height: 1.25; }
+  body.touch-device #anomaly-panel #anomaly-cost { font-size: 6.5px; line-height: 1.2; }
   body.touch-device #warnings { width: 126px; max-width: 126px; }
   body.touch-device #toasts { top: 176px; }
   body.touch-device #toasts .toast:nth-last-child(n+2) { display: none; }
+}
+
+/* Desktop basso: il pannello bersaglio è cresciuto con ETA e orbita, quindi
+   sensori e anomalia scendono per non sovrapporsi. */
+@media (min-width: 701px) and (max-height: 700px) {
+  #sensor-panel { top: 410px; }
+  #anomaly-panel { top: 490px; }
 }
 
 /* Schermo piccolo in orizzontale: barre e pannelli restano leggibili. */
@@ -951,6 +1024,7 @@ body.touch-device .hud-speed { bottom: 228px; }
   #comms-text { font-size: 8.5px; line-height: 1.3; }
   #scan-analysis { top: 156px; bottom: auto; left: 6px; width: 220px; max-height: calc(100vh - 248px); padding: 5px 7px; }
   #target-panel { top: 156px; bottom: auto; right: 6px; width: 160px; padding: 4px 6px; }
+  #repair-panel { top: 156px; left: 6px; width: 180px; padding: 6px 8px; }
   #sensor-panel, #anomaly-panel { display: none; }
   #boss-banner { top: 6px; left: 50%; right: auto; transform: translateX(-50%); width: min(360px, 60vw); }
 }
@@ -965,8 +1039,8 @@ body.touch-device .hud-speed { bottom: 228px; }
 @media (max-width: 700px) and (min-height: 560px) {
   /* Su portrait l'analisi si adatta allo spazio sopra le barre e scorre;
      il bersaglio sale quando lo schermo è più basso. */
-  body.touch-device #scan-analysis { max-height: clamp(24px, calc(100vh - 529px), 100px); max-height: clamp(24px, calc(100dvh - 529px), 100px); padding: 5px 7px; animation: fadeIn 0.2s ease; }
-  body.touch-device #target-panel { top: clamp(214px, calc(100vh - 386px), 232px); top: clamp(214px, calc(100dvh - 386px), 232px); }
+  body.touch-device #scan-analysis { max-height: calc(100dvh - 132px - var(--hud-console-h) - 56px - 156px); padding: 0; animation: fadeIn 0.2s ease; }
+  body.touch-device #target-panel { top: 226px; }
   /* La comms diventa una striscia compatta in alto: non copre joystick,
      pulsanti touch, barre o pannello di analisi. */
   body.touch-device #comms {
@@ -989,7 +1063,53 @@ body.touch-device .hud-speed { bottom: 228px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  #reticle span { animation: none !important; opacity: 0.7; }
 }
+
+/* Preferenza esplicita di bordo, indipendente dal sistema operativo. */
+body.reduce-motion *,
+body.reduce-motion *::before,
+body.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+body.reduce-motion #reticle span { animation: none !important; opacity: 0.7; }
+body.reduce-motion #vignette { transition: none !important; }
+
+/* =========================================================
+   TOUCH HUD — barre e azioni separate dai comandi di volo
+   ---------------------------------------------------------
+   Il layout touch usa una griglia 4×4 per le azioni, un joystick
+   compatto a sinistra e una sola riga di dati sopra i comandi:
+   tachimetro, energia e risorse non si sovrappongono più.
+   ========================================================= */
+body.touch-device {
+  --touch-btn: 44px;
+  --touch-gap: 8px;
+}
+body.touch-device #hud { padding: 6px; }
+body.touch-device .hud-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  grid-template-rows: auto auto;
+  gap: 6px;
+  align-items: start;
+}
+body.touch-device .hud-zone { grid-column: 1; grid-row: 1; min-width: 0; padding: 5px 8px; }
+body.touch-device .hud-progress { grid-column: 1; grid-row: 2; max-width: none; padding: 5px 8px; }
+body.touch-device .hud-radar { grid-column: 2; grid-row: 1 / span 2; margin-left: 0; padding: 4px; }
+body.touch-device #radar { width: 76px; height: 76px; }
+body.touch-device .radar-hint { display: none; }
+body.touch-device .hud-strong { font-size: 13px; }
+body.touch-device .hud-obj { font-size: 12px; max-width: 100%; }
+body.touch-device .hud-quick { display: none; }
+body.touch-device .hud-name { font-size: 12px; }
+body.touch-device .speed-unit, body.touch-device .speed-state { font-size: 12px; }
+body.touch-device .res { font-size: 12px; gap: 6px; }
+body.touch-device .stick-knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+
 
 /* =========================================================
    NARRATIVE UI — briefing di Orion e centro di comando
@@ -1049,17 +1169,20 @@ body.touch-device .hud-speed { bottom: 228px; }
 }
 .brief-skip {
   pointer-events: auto;
-  background: rgba(4, 12, 22, 0.62);
-  border: 1px solid rgba(95, 231, 255, 0.3);
-  color: var(--muted);
+  min-height: 38px;
+  background: rgba(4, 12, 22, 0.78);
+  border: 1px solid rgba(95, 231, 255, 0.42);
+  color: var(--cyan);
   font-family: var(--mono);
   font-size: 9px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   padding: 8px 13px;
   cursor: pointer;
   transition: color 0.2s ease, border-color 0.2s ease;
 }
-.brief-skip:hover { color: var(--cyan); border-color: var(--line-strong); }
+.brief-skip:hover { color: #fff; border-color: var(--line-strong); }
+body.touch-device .brief-skip { min-height: 44px; font-size: 10px; padding: 10px 14px; }
+body.touch-device .brief-foot .mini-btn { min-height: 40px; font-size: 9px; }
 .brief-caption {
   position: absolute;
   left: 50%;
@@ -1174,6 +1297,25 @@ body.touch-device .hud-speed { bottom: 228px; }
 #briefing.paused #brief-text { opacity: 0.6; }
 
 /* ---------- centro di comando ---------- */
+.cc-arrival {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: #02060c;
+  pointer-events: none;
+  animation: ccArrivalFade 2.4s ease forwards;
+}
+.cc-arrival.hidden { display: none; }
+.cc-arrival img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cc-arrival::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(2,6,12,0.1), rgba(2,6,12,0.68)); }
+.cc-arrival span {
+  position: absolute; left: 50%; bottom: 10vh; transform: translateX(-50%);
+  z-index: 1; font-family: var(--mono); font-size: 9px; letter-spacing: 0.26em;
+  color: rgba(215, 236, 255, 0.78); text-align: center; white-space: nowrap;
+}
+@keyframes ccArrivalFade { 0%, 62% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+
 .cc-shell { height: min(86vh, 780px); display: flex; flex-direction: column; }
 .cc-head-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .cc-sublabel {
@@ -1527,5 +1669,483 @@ body.touch-device .hud-speed { bottom: 228px; }
 }
 body.touch-device .cc-console { min-height: 54px; }
 body.touch-device .cc-row { min-height: 44px; }
-body.touch-device .brief-actions .mini-btn { min-height: 34px; padding: 8px 12px; }
-body.touch-device .brief-skip { min-height: 34px; }
+body.touch-device .brief-actions .mini-btn { min-height: 44px; padding: 8px 12px; }
+body.touch-device .brief-skip { min-height: 44px; }
+
+/* =========================================================
+   HUD CONSOLE / TOUCH / SIMULATORE — layout unico responsive
+   ========================================================= */
+body { --hud-console-h: 68px; }
+
+/* --- barra unica ancorata: scudo, scafo, energia, velocità, munizioni --- */
+.hud-console {
+  position: fixed;
+  left: clamp(8px, 1.4vw, 18px);
+  bottom: clamp(8px, 1.4vw, 16px);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(760px, calc(100vw - 36px));
+  padding: 9px 12px;
+  background: rgba(4, 14, 24, 0.95);
+  border: 1px solid rgba(95, 231, 255, 0.3);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+.hud-gauges {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.gauge { min-width: 0; }
+.gauge .g-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.g-label { font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: #b9d2e4; }
+.g-top b { font-family: var(--mono); font-size: 14px; line-height: 1; font-weight: 600; color: #f2fbff; }
+.gauge .bar { height: 6px; margin-top: 5px; }
+.hud-motion {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(95, 231, 255, 0.18);
+}
+.motion-speed { min-width: 78px; }
+.motion-speed b {
+  font-family: var(--mono);
+  font-size: 24px;
+  line-height: 0.9;
+  font-weight: 400;
+  color: var(--cyan);
+  text-shadow: 0 0 16px rgba(95, 231, 255, 0.35);
+}
+.motion-speed .speed-unit { margin-left: 3px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: #b9d2e4; }
+.motion-speed em {
+  display: block;
+  margin-top: 3px;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  color: #b9d2e4;
+}
+.speed-throttle { width: 92px; height: 4px; background: rgba(255, 255, 255, 0.12); }
+.speed-throttle i { display: block; height: 100%; width: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(95, 231, 255, 0.5); }
+.motion-ammo {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 6px;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #b9d2e4;
+}
+.motion-ammo b { color: var(--orange); font-size: 14px; }
+.motion-ammo .bar.boost { grid-column: 1 / -1; width: 88px; height: 4px; margin-top: 2px; }
+.energy-lock { padding: 2px 6px; font-size: 12px; }
+
+/* --- risorse secondarie: pannello espandibile sopra la console --- */
+.hud-fold {
+  position: fixed;
+  left: clamp(8px, 1.4vw, 18px);
+  bottom: calc(clamp(8px, 1.4vw, 16px) + var(--hud-console-h) + 6px);
+  z-index: 12;
+  width: min(360px, calc(100vw - 36px));
+  background: rgba(4, 14, 24, 0.95);
+  border: 1px solid rgba(95, 231, 255, 0.26);
+  pointer-events: auto;
+}
+.hud-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #b9d2e4;
+  list-style: none;
+}
+.hud-fold > summary::-webkit-details-marker { display: none; }
+.hud-fold > summary b { font-size: 12px; font-weight: 500; color: var(--cyan-dim); }
+.res-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 14px; padding: 4px 12px 12px; }
+.res { font-size: 12px; gap: 6px; }
+.res .ico { font-size: 14px; }
+.hud-name { font-size: 12px; }
+
+/* --- analisi scientifica: dettagli espandibili, non un pannello fisso --- */
+#scan-analysis {
+  position: fixed;
+  left: clamp(8px, 1.4vw, 18px);
+  top: auto;
+  bottom: calc(clamp(8px, 1.4vw, 16px) + var(--hud-console-h) + 56px);
+  z-index: 13;
+  width: min(340px, 40vw);
+  max-height: 44vh;
+  overflow: auto;
+  padding: 0;
+  background: rgba(3, 20, 16, 0.96);
+  border: 1px solid rgba(85, 230, 165, 0.5);
+  pointer-events: auto;
+}
+#scan-analysis > .sa-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--green);
+  list-style: none;
+}
+#scan-analysis > .sa-summary::-webkit-details-marker { display: none; }
+#scan-analysis .sa-summary b { font-size: 14px; color: #eafff6; }
+#scan-analysis .sa-tip { margin-left: auto; color: #b9d2e4; }
+#scan-analysis .sa-body { padding: 0 12px 12px; }
+.sa-head { font-size: 12px; }
+.sa-title { font-size: 14px; }
+#sa-findings li { font-size: 12px; line-height: 1.5; }
+.sa-meaning { font-size: 12px; line-height: 1.5; }
+.sa-state { font-size: 12px; }
+
+/* --- testi essenziali del HUD --- */
+.hud-label, .hud-obj, .hud-cp, .radar-hint, #hud-progress-pct,
+#res-crystals, #res-materials, #res-data, #res-samples { font-size: 12px; }
+.hud-strong { font-size: clamp(13px, 1.4vw, 15px); }
+.hud-obj { max-width: 260px; }
+.hud-quick {
+  z-index: 13;
+  top: auto;
+  bottom: calc(clamp(8px, 1.4vw, 16px) + var(--hud-console-h) + 8px);
+  right: clamp(8px, 1.4vw, 18px);
+  left: auto;
+  transform: none;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: min(360px, calc(100vw - 36px));
+}
+@media (min-width: 1100px) {
+  .hud-quick { flex-wrap: nowrap; max-width: none; }
+}
+.qbtn { min-width: 44px; min-height: 44px; font-size: 12px; }
+body.touch-device .hud-quick { display: none; }
+
+/* --- comandi touch: joystick a sinistra, azioni a destra, sopra la console --- */
+#touch { --touch-bottom: calc(clamp(8px, 1.4vw, 16px) + var(--hud-console-h) + 56px); z-index: 15; }
+#joystick {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: var(--touch-bottom);
+  width: clamp(92px, 25vw, 128px);
+  height: clamp(92px, 25vw, 128px);
+  pointer-events: auto;
+  touch-action: none;
+}
+#touch .stick-knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+.touch-actions {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: var(--touch-bottom);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  gap: 8px;
+  width: min(53vw, 176px);
+  pointer-events: auto;
+  touch-action: none;
+}
+.tact {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(95, 231, 255, 0.4);
+  background: radial-gradient(circle at 40% 35%, rgba(14, 50, 70, 0.94), rgba(4, 12, 22, 0.9));
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  text-align: center;
+  touch-action: none;
+  cursor: pointer;
+}
+.tact.active, .tact:active {
+  background: radial-gradient(circle at 40% 35%, rgba(48, 148, 182, 0.98), rgba(8, 30, 46, 0.95));
+  border-color: #d9f7ff;
+  box-shadow: 0 0 18px rgba(95, 231, 255, 0.55);
+}
+.tact[data-touch="scan"] { border-color: rgba(85, 230, 165, 0.6); color: #b6ffe0; }
+.tact[data-touch="boost"] { border-color: rgba(178, 124, 255, 0.6); color: #ddc8ff; }
+.tact[data-touch="shield"] { border-color: rgba(95, 231, 255, 0.6); }
+.tact[data-touch="ion"] { color: #a9f6ff; border-color: rgba(95, 231, 255, 0.5); }
+.tact[data-touch="nuke"] { color: #ffc08a; border-color: rgba(255, 154, 60, 0.6); }
+.tact-context { flex-direction: column; gap: 1px; border-color: rgba(85, 230, 165, 0.7); color: #d7fff0; }
+.tact-context span { font-size: 10px; letter-spacing: 0.03em; }
+.tact-context em { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 12px; padding: 0 3px; border-radius: 3px; background: var(--green); color: #021018; font-family: var(--mono); font-size: 7px; font-style: normal; font-weight: 700; }
+.tact-more { color: #d9e9f5; border-color: rgba(215, 236, 255, 0.4); }
+#touch-more {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: var(--touch-bottom);
+  z-index: 18;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  gap: 8px;
+  width: min(84vw, 280px);
+  padding: 10px;
+  background: rgba(3, 12, 22, 0.98);
+  border: 1px solid rgba(95, 231, 255, 0.4);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+#touch-more .tact { border-radius: 10px; }
+
+/* --- simulatore: joystick del gioco e stessi tasti touch del volo --- */
+.sim-pad { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#sim-joystick {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  width: 100px;
+  height: 100px;
+  pointer-events: auto;
+  touch-action: none;
+}
+#sim-joystick .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+.sim-pad-actions { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: 6px; }
+.sim-pad-actions .tact { border-radius: 10px; aspect-ratio: auto; height: 44px; padding: 2px; font-size: 12px; }
+.sim-device {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(95, 231, 255, 0.2);
+  background: rgba(4, 14, 24, 0.8);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #b9d2e4;
+}
+.sim-stage-title { font-size: 13px; }
+.sim-stage-objective, #sim-objective { font-size: 12px; line-height: 1.45; }
+.sim-course-head, .sim-progress-row { font-size: 12px; }
+.sim-course-head b, .sim-progress-row b { font-size: 12px; }
+.sim-readout span { font-size: 12px; }
+.sim-readout b { font-size: 12px; }
+.sim-complete { font-size: 12px; }
+.sim-actions .btn { min-height: 44px; font-size: 12px; }
+.sim-overlay b { font-size: 13px; }
+.sim-overlay span { font-size: 12px; }
+
+/* --- schermo stretto: console su due righe, controlli sopra il pannello risorse --- */
+@media (max-width: 560px) {
+  body { --hud-console-h: 88px; }
+  .hud-top { gap: 4px; }
+  .hud-zone { min-width: 0; flex: 1 1 auto; }
+  .hud-progress { flex: 0 1 96px; max-width: 96px; }
+  .hud-radar { flex: 0 0 auto; }
+  #radar { width: 76px; height: 76px; }
+  .hud-obj { max-width: 150px; font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hud-cp { font-size: 12px; }
+  .radar-hint { display: none; }
+  .hud-console {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .hud-gauges { gap: 2px 10px; }
+  .gauge .g-top { gap: 4px; }
+  .gauge .bar { height: 5px; margin-top: 3px; }
+  .hud-motion {
+    border-left: 0;
+    border-top: 1px solid rgba(95, 231, 255, 0.16);
+    padding: 6px 0 0;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .motion-speed { min-width: 0; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+  .motion-speed b { font-size: 22px; }
+  .motion-speed em { flex-basis: 100%; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .speed-throttle { flex: 1 1 40px; width: auto; max-width: 90px; }
+  .motion-ammo { grid-template-columns: auto auto auto minmax(40px, 1fr); }
+  .motion-ammo .bar.boost { grid-column: auto; width: auto; }
+  .hud-fold { left: 8px; right: 8px; width: auto; bottom: calc(8px + var(--hud-console-h) + 6px); }
+  #touch { --touch-bottom: calc(8px + var(--hud-console-h) + 56px); }
+  .touch-actions { right: 8px; }
+  #joystick { left: 8px; }
+  #scan-analysis { left: 8px; right: 8px; top: 132px; bottom: auto; width: auto; max-height: calc(100dvh - 132px - var(--hud-console-h) - 56px - 156px); }
+  .sim-pad { flex-direction: column; align-items: stretch; }
+  #sim-joystick { align-self: center; width: 116px; height: 116px; }
+  .sim-readout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim-readout .wide { grid-column: 1 / -1; }
+  #sim-canvas { height: 220px; }
+  .manual-panel { overflow-x: hidden; }
+}
+
+/* --- orizzontale basso: console compatta, azioni 4×2, nessuna sovrapposizione --- */
+@media (max-height: 560px) and (orientation: landscape) {
+  body { --hud-console-h: 64px; }
+  .hud-console { left: 8px; right: 8px; bottom: 8px; width: auto; gap: 10px; padding: 6px 10px; }
+  .hud-gauges { gap: 4px 10px; }
+  .gauge .bar { height: 5px; margin-top: 3px; }
+  .g-top b { font-size: 13px; }
+  .hud-motion { gap: 8px; padding-left: 8px; }
+  .motion-speed b { font-size: 20px; }
+  .motion-speed em, .motion-speed .speed-unit, .motion-ammo { font-size: 12px; }
+  .speed-throttle { width: 64px; }
+  .hud-fold { bottom: calc(8px + var(--hud-console-h) + 6px); width: min(320px, 46vw); }
+  #touch { --touch-bottom: calc(8px + var(--hud-console-h) + 56px); }
+  #joystick { width: 96px; height: 96px; }
+  .touch-actions { grid-template-columns: repeat(4, minmax(44px, 1fr)); width: min(46vw, 220px); }
+  .touch-actions .tact { aspect-ratio: auto; height: 44px; border-radius: 10px; }
+  #touch-more { width: min(70vw, 300px); bottom: var(--touch-bottom); }
+  #scan-analysis { left: 50%; top: 8px; bottom: auto; transform: translateX(-50%); width: min(320px, 44vw); max-height: 34vh; }
+}
+
+/* Bersaglio e corpo orbitato su una riga sola: su 320×568 il pannello
+   verticale cresceva fino ai comandi touch. Due colonne lo tengono sopra
+   joystick e pulsanti, senza nascondere né ETA né la sezione orbita. */
+@media (max-width: 700px) and (orientation: portrait) {
+  #target-panel {
+    left: 6px;
+    right: 6px;
+    top: 222px;
+    bottom: auto;
+    width: auto;
+    max-width: none;
+    padding: 5px 7px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 9px;
+    align-items: start;
+  }
+  #target-panel:has(.tp-orbit.hidden) { display: block; }
+  #target-panel .tp-head { font-size: 12px; line-height: 1.15; }
+  #target-panel .tp-name { margin-top: 2px; font-size: 12px; line-height: 1.15; }
+  #target-panel .tp-meta { margin-top: 2px; font-size: 10px; }
+  #target-panel .tp-foot { margin-top: 2px; font-size: 10px; line-height: 1.15; flex-wrap: wrap; }
+  #target-panel .tp-foot b { font-size: 12px; }
+  #target-panel .tp-orbit {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: 8px;
+    border-top: 0;
+    border-left: 1px solid rgba(95, 231, 255, 0.16);
+  }
+  #target-panel .tp-orbit-head { font-size: 10px; line-height: 1.15; }
+  #target-panel .tp-orbit-name { margin-top: 2px; font-size: 11px; line-height: 1.15; }
+  #target-panel .tp-orbit-action { margin-top: 2px; font-size: 10px; line-height: 1.2; }
+  body.touch-device #target-panel { top: 222px; }
+  body.touch-device #target-panel .tp-foot { display: none; }
+  /* Su portrait il pannello H è un overlay compatto: mostrarlo subito senza
+     comprimere bersaglio, orbita e comandi. */
+  #repair-panel {
+    left: 6px;
+    right: 6px;
+    top: 132px;
+    bottom: auto;
+    width: auto;
+    z-index: 20;
+  }
+  #sensor-panel, #anomaly-panel { display: none; }
+  body.touch-device #warnings, body.touch-device #toasts { top: 184px; }
+}
+
+/* Orizzontale compatto: il bersaglio resta a destra, più largo e senza la
+   riga-azione (che il tasto contestuale touch mostra già). */
+@media (max-width: 900px) and (max-height: 520px) and (orientation: landscape) {
+  #target-panel { top: 156px; right: 30%; width: 190px; padding: 5px 7px; }
+  #target-panel .tp-foot { display: none; }
+  #target-panel .tp-name { font-size: 11px; line-height: 1.2; }
+  #target-panel .tp-orbit-action { font-size: 9px; line-height: 1.2; }
+  #repair-panel { top: 156px; left: 6px; width: 220px; }
+}
+
+/* --- contrasto: pannelli opachi anche su scene chiare; istruzioni a 12px --- */
+.hud-block { background: linear-gradient(160deg, rgba(4, 14, 24, 0.95), rgba(3, 9, 16, 0.92)); }
+.qbtn { background: rgba(4, 14, 24, 0.94); color: #cfeaff; }
+#scan-prompt { background: rgba(4, 14, 26, 0.95); }
+#target-panel { background-color: rgba(6, 18, 30, 0.95); }
+#sensor-panel { background-color: rgba(6, 16, 28, 0.95); }
+#anomaly-panel { background-color: rgba(18, 8, 30, 0.95); }
+#repair-panel { background-color: rgba(24, 12, 6, 0.95); }
+#warnings, #hud-hint, #damage-state { background: rgba(3, 10, 18, 0.86); padding: 4px 10px; }
+#comms { background: linear-gradient(180deg, rgba(4, 16, 28, 0.97), rgba(3, 10, 20, 0.94)); }
+.toast { background: rgba(4, 16, 28, 0.95); font-size: 12px; }
+.scan-text b, .scan-text span, #scan-pct, #scan-phase, .scan-text em { font-size: 12px; }
+.tp-head, .tp-name, .tp-foot, .tp-foot b { font-size: 12px; }
+#sensor-text, .sp-note, .ap-head, #anomaly-state { font-size: 12px; }
+.rp-head, #rp-state { font-size: 12px; }
+#comms-from { font-size: 12px; }
+#comms-text { font-size: 13px; }
+.hud-label, .radar-hint { color: #8fb4cb; }
+#warnings { background: rgba(3, 10, 18, 0.92); color: #ff9aa3; }
+
+/* Touch: l'avviso bolide/anomalia resta sopra il pannello bersaglio anche
+   quando contiene direzione, quota, ETA e varco. */
+@media (orientation: portrait) {
+  body.touch-device #warnings {
+    top: 176px;
+    font-size: 8px;
+    line-height: 1.3;
+    letter-spacing: 0.08em;
+  }
+}
+#damage-state { background: rgba(3, 10, 18, 0.92); }
+#hud-hint { background: rgba(3, 10, 18, 0.9); color: #b9d2e4; }
+#warnings, #hud-hint, #damage-state { font-size: 12px; }
+#boss-banner span, #reticle em, #hud-radar-range { font-size: 12px; }
+
+/* Orizzontale compatto: l'analisi vive nella corsia centrale, tra joystick,
+   pulsanti e pannello risorse, senza coprire la barra superiore. */
+@media (max-height: 560px) and (orientation: landscape) {
+  #scan-analysis {
+    top: 112px;
+    bottom: auto;
+    left: 116px;
+    right: auto;
+    transform: none;
+    width: min(420px, calc(100vw - 352px));
+    max-height: calc(100vh - 240px);
+    animation: none;
+  }
+}
+
+/* Landscape touch: l'anomalia resta nel testo d'avviso, senza un pannello
+   che coprirebbe bersaglio e analisi; l'avviso sta sopra la corsia centrale. */
+@media (max-width: 900px) and (max-height: 520px) and (orientation: landscape) {
+  body.touch-device #warnings {
+    top: 82px;
+    width: 170px;
+    max-width: 170px;
+    font-size: 8px;
+    line-height: 1.3;
+    letter-spacing: 0.06em;
+  }
+  body.touch-device #sensor-panel,
+  body.touch-device #anomaly-panel {
+    display: none;
+  }
+}

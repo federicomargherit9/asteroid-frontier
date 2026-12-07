@@ -3,6 +3,7 @@
    ========================================================= */
 import * as THREE from 'three';
 import { ZONES } from '../core/story.js';
+import { rngFor } from '../core/rng.js';
 
 const SCHEDULE = {
   0: [{ at: 0.18, type: 'salvage' }, { at: 0.44, type: 'storm', mild: true }, { at: 0.72, type: 'anomaly' }],
@@ -22,13 +23,16 @@ const WARNINGS = {
 };
 
 export class Hazards {
-  constructor(engine, world, state, effects, audio) {
+  constructor(engine, world, state, effects, audio, seed = 0xA57E2167) {
     this.engine = engine;
     this.scene = engine.scene;
     this.world = world;
     this.state = state;
     this.effects = effects;
     this.audio = audio;
+    this.seed = seed >>> 0;
+    this.rng = rngFor(this.seed, 2);
+    this.simTime = 0;
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
@@ -47,9 +51,12 @@ export class Hazards {
   reset(zoneIdx, startProgress = 0) {
     this.zoneIdx = zoneIdx;
     this.zone = ZONES[zoneIdx];
+    this.rng = rngFor(this.seed, (zoneIdx + 1) * 31);
+    this.simTime = 0;
     this.fired = {};
     this.anomalyIntensity = 0;
     this.anomalyField = null;
+    this.inAnomaly = false;
     this.droneContact = null;
     this.warning = null;
     this.anomalies.forEach((a) => this.removeAnomaly(a));
@@ -62,21 +69,26 @@ export class Hazards {
     this.engine.scene.fog.density = this.baseFog;
     this.removeDrone();
     this.schedule = (SCHEDULE[zoneIdx] || []).map((s) => {
-      const at = Math.min(0.94, Math.max(0.08, s.at + (Math.random() - 0.5) * 0.05));
+      const at = Math.min(0.94, Math.max(0.08, s.at + (this.rng() - 0.5) * 0.05));
       return { ...s, done: at <= startProgress - 0.02, at };
     });
     // evento imprevisto aggiuntivo nei settori avanzati
-    if (zoneIdx >= 2 && Math.random() < 0.42) {
+    if (zoneIdx >= 2 && this.rng() < 0.42) {
       const pool = ['storm', 'drone', 'anomaly'];
-      const at = 0.15 + Math.random() * 0.65;
+      const at = 0.15 + this.rng() * 0.65;
       this.schedule.push({
-        type: pool[Math.floor(Math.random() * pool.length)],
+        type: pool[Math.floor(this.rng() * pool.length)],
         at,
         done: at <= startProgress - 0.02,
         extra: true,
       });
     }
     this.schedule.sort((x, y) => x.at - y.at);
+  }
+
+  setSeed(seed) {
+    this.seed = (Number(seed) || 0) >>> 0;
+    this.rng = rngFor(this.seed, 2);
   }
 
   removeAnomaly(a) {
@@ -113,7 +125,6 @@ export class Hazards {
   trigger(type, ship, cb) {
     this.warning = { text: WARNINGS[type]?.[0] || 'ALLERTA', sub: WARNINGS[type]?.[1] || '', time: 3.2 };
     cb?.onWarning?.(type, WARNINGS[type] || ['ALLERTA', '']);
-    this.audio?.sfx('warning');
 
     if (type === 'storm') this.startStorm(ship, cb);
     else if (type === 'anomaly') this.spawnAnomaly(ship, cb);
@@ -153,15 +164,15 @@ export class Hazards {
       s.spawn = s.mild ? 0.19 : 0.09;
       const count = s.mild ? 1 : 2;
       for (let i = 0; i < count; i += 1) {
-        const z = ship.pos.z - 560 - Math.random() * 260;
-        const x = this.world.centerX(z) + (Math.random() - 0.5) * 300;
-        const y = (Math.random() - 0.5) * 150;
+        const z = ship.pos.z - 560 - this.rng() * 260;
+        const x = this.world.centerX(z) + (this.rng() - 0.5) * 300;
+        const y = (this.rng() - 0.5) * 150;
         const a = this.world.spawnAsteroid({
           x, y, z,
-          radius: 2.5 + Math.random() * 5,
+          radius: 2.5 + this.rng() * 5,
           damage: s.mild ? 5 : 8,
-          vel: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 22, 90 + Math.random() * 120),
-          spin: new THREE.Vector3(Math.random() * 1.4, Math.random() * 1.4, Math.random() * 1.4),
+          vel: new THREE.Vector3((this.rng() - 0.5) * 30, (this.rng() - 0.5) * 22, 90 + this.rng() * 120),
+          spin: new THREE.Vector3(this.rng() * 1.4, this.rng() * 1.4, this.rng() * 1.4),
         });
         if (a) a.storm = true;
       }
@@ -202,7 +213,7 @@ export class Hazards {
           depthWrite: false, blending: THREE.AdditiveBlending,
         }),
       );
-      ring.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      ring.rotation.set(this.rng() * 3, this.rng() * 3, this.rng() * 3);
       group.add(ring);
       ring.userData.spin = 0.1 + i * 0.06;
     }
@@ -214,10 +225,10 @@ export class Hazards {
     group.add(glow);
 
     // Centrata sul corridoio di volo: la nave attraversa davvero il campo.
-    const pos = new THREE.Vector3(this.world.centerX(z) + (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 14, z);
+    const pos = new THREE.Vector3(this.world.centerX(z) + (this.rng() - 0.5) * 18, (this.rng() - 0.5) * 14, z);
     group.position.copy(pos);
     this.group.add(group);
-    this.anomalies.push({ group, pos: pos.clone(), radius, age: 0, inside: false, seed: Math.random() * Math.PI * 2 });
+    this.anomalies.push({ group, pos: pos.clone(), radius, age: 0, inside: false, seed: this.rng() * Math.PI * 2 });
     this.world.pois.push({ type: 'anomaly', name: 'Anomalia gravitazionale', z, discovered: true });
     cb?.onEvent?.('anomaly-spawn');
   }
@@ -233,7 +244,7 @@ export class Hazards {
       const range = a.radius * 1.9;
       if (d > range) continue;
       const falloff = 1 - d / range;
-      const pulse = 0.8 + 0.2 * Math.sin(performance.now() * 0.0018 + a.seed);
+      const pulse = 0.8 + 0.2 * Math.sin(this.simTime * 1.8 + a.seed);
       const intensity = Math.min(1, Math.pow(falloff, 0.55) * 1.5) * pulse;
       if (!best || intensity > best.intensity) {
         best = { intensity, x: dx / d, y: dy / d, z: dz / d, seed: a.seed, anomaly: a };
@@ -294,7 +305,7 @@ export class Hazards {
     }));
     eye.scale.set(13, 13, 1);
     group.add(eye);
-    group.position.set(this.world.centerX(ship.pos.z - 420), (Math.random() - 0.5) * 30, ship.pos.z - 420);
+    group.position.set(this.world.centerX(ship.pos.z - 420), (this.rng() - 0.5) * 30, ship.pos.z - 420);
     this.scene.add(group);
 
     this.drone = {
@@ -369,7 +380,7 @@ export class Hazards {
     // Se il drone finisce dietro la nave, rientra nel settore davanti.
     if (d.mesh.position.z > ship.pos.z + 80) {
       d.mesh.position.z = ship.pos.z - 180;
-      d.mesh.position.x = ship.pos.x + (Math.random() - 0.5) * 90;
+      d.mesh.position.x = ship.pos.x + (this.rng() - 0.5) * 90;
       d.vel.set(0, 0, -40);
     }
     // La posizione è integrata da World.update, che gestisce anche le collisioni.
@@ -397,24 +408,24 @@ export class Hazards {
     xs.forEach((x, i) => {
       const ast = this.world.spawnAsteroid({
         x: this.world.centerX(z) + x,
-        y: (Math.random() - 0.5) * 30,
+        y: (this.rng() - 0.5) * 30,
         z: z - i * 18,
-        radius: 30 + Math.random() * 9,
+        radius: 30 + this.rng() * 9,
         big: true,
         health: 260,
         damage: 26,
       });
       if (ast) {
-        ast.vel.z = 8 + Math.random() * 5;
+        ast.vel.z = 8 + this.rng() * 5;
         ast.setpiece = true;
       }
     });
     for (let i = 0; i < 14; i += 1) {
       this.world.spawnAsteroid({
-        x: this.world.centerX(z) + (Math.random() - 0.5) * 330,
-        y: (Math.random() - 0.5) * 120,
-        z: z - 120 - Math.random() * 200,
-        radius: 4 + Math.random() * 8,
+        x: this.world.centerX(z) + (this.rng() - 0.5) * 330,
+        y: (this.rng() - 0.5) * 120,
+        z: z - 120 - this.rng() * 200,
+        radius: 4 + this.rng() * 8,
       });
     }
     this.giant = { triggered: true };
@@ -471,9 +482,26 @@ export class Hazards {
     }
   }
 
+  /**
+   * Effetti attivi nello stesso momento. Non è un elenco di "un solo
+   * avviso": tempesta, anomalia, drone e recupero possono sovrapporsi e
+   * l'HUD deve poterli mostrare insieme.
+   */
+  activeEffects() {
+    const effects = [];
+    if (this.storm) effects.push({ type: 'storm', label: 'TEMPESTA' });
+    if (this.inAnomaly) effects.push({ type: 'anomaly', label: 'ANOMALIA' });
+    if (this.drone?.alive && this.droneContact?.identified) {
+      effects.push({ type: 'drone', label: this.droneContact.phase === 'pursuit' ? 'DRONE IN INSEGUIMENTO' : 'DRONE' });
+    }
+    if (this.salvage) effects.push({ type: 'salvage', label: 'RECUPERO' });
+    return effects;
+  }
+
   /* ---------------- director ---------------- */
   update(dt, ship, cb) {
     if (!this.zone) return;
+    this.simTime += dt;
     const progress = Math.min(1, Math.max(0, ship.distance / this.zone.length));
 
     for (const s of this.schedule) {

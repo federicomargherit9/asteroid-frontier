@@ -4,50 +4,52 @@
    puntamento scientifico, orbita stabile, raggio di scansione,
    riparazione manuale e attracco assistito.
    ========================================================= */
-import { BINDING_ACTIONS, actionForCode, keyLabel } from '../core/bindings.js';
+import { BINDING_ACTIONS, keyLabel } from '../core/bindings.js';
+import { input } from '../core/input.js';
 import { SCIENCE } from '../core/story.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 const SCIENCE_BODY = SCIENCE.find((s) => s.id === 'olivine') || SCIENCE[0];
+const REPAIR_COST = { crystals: 6, materials: 10 };
 
 const STAGES = [
   {
     id: 'flight',
     title: 'VOLO E ASSETTO',
     objective: 'Prova manovra laterale e quota, emergenza, manovra, impulso, scudo e stabilizzatore.',
-    hint: 'A/D · W/S · SHIFT · Z · SPAZIO · X · Q',
+    hint: 'JOYSTICK / A D W S · ACCEL · FRENA · IMPULSO · SCUDO · STAB',
   },
   {
     id: 'collect',
     title: 'RACCOLTA RISORSE',
-    objective: 'Raccogli 3 risorse pilotando tra i cristalli con i propulsori laterali.',
-    hint: 'A/D e W/S per centrare i detriti utili',
+    objective: 'Raccogli 3 risorse: almeno una con una diagonale del joystick (o due direzioni insieme).',
+    hint: 'JOYSTICK IN DIAGONALE · 3 RACCOLTE',
   },
   {
     id: 'contact',
     title: 'CONTATTO SCIENTIFICO',
-    objective: 'Il corpo scientifico ha priorità di puntamento: premi R per avvicinarti e entrare in orbita.',
-    hint: 'T seleziona · R avvicinamento e orbita',
+    objective: 'Il corpo scientifico ha priorità di puntamento: premi AVVICINA e attendi l\'orbita.',
+    hint: 'TARGET seleziona · AVVICINA porta in orbita',
   },
   {
     id: 'scan',
     title: 'ORBITA E SCANSIONE',
-    objective: 'Mantieni l\'orbita e tieni premuto E: raggio verde e barra fino al 100%.',
-    hint: 'E · raggio di scansione scientifica',
+    objective: 'Mantieni l\'orbita e tocca SCAN per avviare o annullare: raggio verde e barra fino al 100%.',
+    hint: 'SCAN · TOCCA PER AVVIARE/ANNULLARE',
   },
   {
     id: 'repair',
     title: 'RIPARAZIONE MANUALE',
-    objective: 'Energia al 100%, poi H: 6,5 secondi vulnerabile, 6 cristalli + 10 materiali.',
-    hint: 'H · nessuna cura automatica',
+    objective: 'Energia al 100%, poi RIPARA: 6,5 secondi vulnerabile, 6 cristalli + 10 materiali.',
+    hint: 'RIPARA · ENERGIA 100% · 6 CRISTALLI + 10 MATERIALI',
   },
   {
     id: 'dock',
     title: 'ATTRAZZO ALLA STAZIONE',
-    objective: 'Premi R e completa l\'attracco assistito alla stazione di fine percorso.',
-    hint: 'R · attracco assistito',
+    objective: 'Premi AVVICINA e completa l\'attracco assistito alla stazione di fine percorso.',
+    hint: 'AVVICINA · ATTRAZZO ASSISTITO',
   },
 ];
 
@@ -62,7 +64,7 @@ export class FlightSimulator {
     this.bindings = this.getBindings();
 
     this.dom = {
-      checklist: document.getElementById('sim-checklist'),
+      device: document.getElementById('sim-device'),
       gate: document.getElementById('sim-gate'),
       gateTitle: document.getElementById('sim-gate-title'),
       gateText: document.getElementById('sim-gate-text'),
@@ -87,80 +89,53 @@ export class FlightSimulator {
     this.visible = false;
     this.running = false;
     this.paused = false;
-    this.keys = new Set();
-    this.tried = new Set(this.getProgress());
+    // Tappe completate persistenti: 6/6 resta salvato tra una sessione e l'altra.
+    this.completed = new Set(this.getProgress());
+    // Comandi usati nella singola sessione: servono alle tappe, non a una checklist.
+    this.tried = new Set();
+    this.usedDiagonal = false;
     this.raf = 0;
     this.last = 0;
     this.time = 0;
     this.width = 0;
     this.height = 0;
-    this.chip = { id: '', t: 0 };
     this.lastReadout = {};
 
-    this._onKeyDown = this.handleKeyDown.bind(this);
-    this._onKeyUp = (e) => this.keys.delete(e.code);
-    this._onBlur = () => this.keys.clear();
+    this._onMode = () => this.syncDevice();
     this._tick = this.tick.bind(this);
 
     this.resetState();
-    this.buildChecklist();
+    this.syncDevice();
     this.syncProgress();
     this.syncStage();
     this.renderGate();
   }
 
   /* ---------------- DOM ---------------- */
-  buildChecklist() {
-    const el = this.dom.checklist;
-    if (!el) return;
-    el.innerHTML = BINDING_ACTIONS.map((a) => `
-      <button class="sim-chip ${this.tried.has(a.id) ? 'tried' : ''}" data-sim-action="${a.id}" title="Prova ${a.label.toLowerCase()}">
-        <span class="sc-label">${a.label}</span>
-        <span class="sc-touch">${a.touch}</span>
-        <span class="sc-keys"><kbd data-sim-key="${a.id}"></kbd></span>
-      </button>`).join('');
-    el.addEventListener('click', (e) => {
-      const chip = e.target.closest('[data-sim-action]');
-      if (!chip) return;
-      this.start();
-      this.tryAction(chip.dataset.simAction);
-    });
-    this.syncKeys();
-  }
-
-  syncKeys() {
-    if (!this.dom.checklist) return;
-    BINDING_ACTIONS.forEach((a) => {
-      const kbd = this.dom.checklist.querySelector(`[data-sim-key="${a.id}"]`);
-      if (kbd) kbd.textContent = (this.codesFor(a.id).map(keyLabel).join('/')) || '—';
-    });
+  syncDevice() {
+    if (!this.dom.device) return;
+    const touch = input.lastInput ? input.lastInput === 'touch' : input.touchDevice;
+    this.dom.device.textContent = touch ? 'COMANDI ATTIVI · TOUCH' : 'COMANDI ATTIVI · TASTIERA';
   }
 
   syncProgress() {
-    const total = BINDING_ACTIONS.length;
-    const done = this.tried.size;
+    const total = STAGES.length;
+    const done = this.completed.size;
     if (this.dom.progress) this.dom.progress.textContent = `${done} / ${total}`;
     if (this.dom.fill) this.dom.fill.style.width = `${(done / total) * 100}%`;
-    const complete = done === total || this.courseComplete;
+    const complete = done >= total;
     this.dom.complete?.classList.toggle('on', complete);
-    if (complete && this.dom.complete) {
-      this.dom.complete.textContent = done === total
-        ? 'TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO'
-        : 'PERCORSO COMPLETATO · CONTINUA A PROVARE I COMANDI';
+    if (this.dom.complete) {
+      this.dom.complete.textContent = complete
+        ? '6 / 6 TAPPE · PERCORSO COMPLETATO'
+        : `${done} / ${total} TAPPE · COMPLETA IL PERCORSO`;
     }
-  }
-
-  syncChips() {
-    if (!this.dom.checklist) return;
-    BINDING_ACTIONS.forEach((a) => {
-      const chip = this.dom.checklist.querySelector(`[data-sim-action="${a.id}"]`);
-      if (chip) chip.classList.toggle('active', this.act(a.id));
-    });
   }
 
   syncStage() {
     const stage = STAGES[Math.min(this.stageIndex, STAGES.length - 1)];
     if (!stage) return;
+    const objective = this.stageObjective(stage);
     if (this.dom.stageCount) {
       this.dom.stageCount.textContent = this.courseComplete
         ? 'PERCORSO COMPLETATO'
@@ -168,15 +143,17 @@ export class FlightSimulator {
     }
     if (this.dom.stageTitle) this.dom.stageTitle.textContent = this.courseComplete ? 'TUTTE LE TAPPE COMPLETATE' : stage.title;
     if (this.dom.stageObjective) this.dom.stageObjective.textContent = this.courseComplete
-      ? 'Hai provato volo, raccolta, orbita, scansione, riparazione e attracco.'
-      : stage.objective;
-    if (this.dom.objective) this.dom.objective.textContent = this.courseComplete ? 'PERCORSO COMPLETATO' : stage.objective;
+      ? 'Hai completato volo, raccolta, contatto, orbita e scansione, riparazione e attracco.'
+      : objective;
+    if (this.dom.objective) this.dom.objective.textContent = this.courseComplete ? 'PERCORSO COMPLETATO' : objective;
     if (this.dom.stageDots) {
       this.dom.stageDots.innerHTML = STAGES.map((s, i) => {
-        const cls = this.courseComplete || i < this.stageIndex ? 'done' : i === this.stageIndex ? 'active' : '';
+        const done = this.completed.has(s.id) || i < this.stageIndex;
+        const cls = done ? 'done' : i === this.stageIndex && !this.courseComplete ? 'active' : '';
         return `<i class="${cls}" title="${s.title}"></i>`;
       }).join('');
     }
+    this.syncDevice();
   }
 
   renderGate() {
@@ -185,7 +162,7 @@ export class FlightSimulator {
     gate.classList.toggle('hidden', this.running && !this.paused);
     if (this.running && this.paused) {
       if (this.dom.gateTitle) this.dom.gateTitle.textContent = 'ADDESTRAMENTO IN PAUSA';
-      if (this.dom.gateText) this.dom.gateText.textContent = `Premi ${this.codesFor('pause').map(keyLabel).join(' o ')} per riprendere. Il tasto CHIUDI in alto esce dal manuale.`;
+      if (this.dom.gateText) this.dom.gateText.textContent = `Premi ${this.codesFor('pause').map(keyLabel).join(' o ')} o PAUSA per riprendere. Il pulsante CHIUDI esce dal manuale.`;
       if (this.dom.gateBtn) this.dom.gateBtn.textContent = 'RIPRENDI IL PERCORSO';
     } else if (!this.running) {
       if (this.dom.gateTitle) this.dom.gateTitle.textContent = 'PERCORSO IN ATTESA';
@@ -203,19 +180,18 @@ export class FlightSimulator {
   /* ---------------- API ---------------- */
   setBindings(bindings) {
     this.bindings = bindings || this.getBindings();
-    this.syncKeys();
     if (this.paused) this.renderGate();
   }
 
   open() {
     this.visible = true;
-    this.keys.clear();
-    window.addEventListener('keydown', this._onKeyDown, true);
-    window.addEventListener('keyup', this._onKeyUp);
-    window.addEventListener('blur', this._onBlur);
+    input.cancelAll();
+    window.addEventListener('inputmodechange', this._onMode);
     this.resize();
     this.renderGate();
+    this.syncDevice();
     this.syncStage();
+    this.syncProgress();
     this.last = performance.now();
     if (!this.raf) this.raf = window.requestAnimationFrame(this._tick);
   }
@@ -224,12 +200,11 @@ export class FlightSimulator {
     this.visible = false;
     this.running = false;
     this.paused = false;
-    this.keys.clear();
-    this.chip = { id: '', t: 0 };
     this.scanning = false;
-    window.removeEventListener('keydown', this._onKeyDown, true);
-    window.removeEventListener('keyup', this._onKeyUp);
-    window.removeEventListener('blur', this._onBlur);
+    this.scanLatched = false;
+    input.cancelAll();
+    input.endFrame();
+    window.removeEventListener('inputmodechange', this._onMode);
     if (this.raf) window.cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.renderGate();
@@ -253,6 +228,7 @@ export class FlightSimulator {
     this.courseStarted = true;
     this.running = true;
     this.paused = false;
+    input.cancelAll();
     this.last = performance.now();
     this.renderGate();
     this.syncStage();
@@ -262,15 +238,17 @@ export class FlightSimulator {
   togglePause() {
     if (!this.running) return;
     this.paused = !this.paused;
-    this.keys.clear();
+    input.cancelAll();
     if (this.paused) this.say('ADDESTRAMENTO IN PAUSA');
     else this.say('ADDESTRAMENTO RIPRESO');
     this.renderGate();
   }
 
   reset() {
+    this.completed.clear();
     this.tried.clear();
-    this.dom.checklist?.querySelectorAll('.sim-chip').forEach((c) => c.classList.remove('tried', 'active'));
+    this.usedDiagonal = false;
+    input.cancelAll();
     this.onProgress([]);
     const wasRunning = this.running;
     this.resetState();
@@ -300,6 +278,7 @@ export class FlightSimulator {
     this.data = 0;
     this.samples = 0;
     this.scanning = false;
+    this.scanLatched = false;
     this.scanProgress = 0;
     this.scanDone = 0;
     this.repairTime = 0;
@@ -334,6 +313,8 @@ export class FlightSimulator {
     this.pickups = [];
     this.collected = 0;
     this.scanFx = 0;
+    this.tried = new Set();
+    this.usedDiagonal = false;
     this.lastReadout = {};
     this.dom.complete?.classList.remove('on');
     this.stars = Array.from({ length: 110 }, () => FlightSimulator.newStar(true));
@@ -355,6 +336,7 @@ export class FlightSimulator {
     this.stageHold = 0;
     this.stageBanner = 2.6;
     this.scanning = false;
+    this.scanLatched = false;
     const stage = STAGES[this.stageIndex];
 
     if (stage.id === 'flight') {
@@ -371,6 +353,7 @@ export class FlightSimulator {
         { nx: 0.25, ny: -0.2, type: 'data', phase: 3.3, collected: false },
       ];
       this.collected = 0;
+      this.usedDiagonal = false;
     } else if (stage.id === 'contact') {
       this.approachProgress = 0;
       this.orbiting = false;
@@ -406,8 +389,12 @@ export class FlightSimulator {
 
   completeStage(message) {
     if (this.stageDone || this.courseComplete) return;
+    const stage = STAGES[this.stageIndex];
     this.stageDone = true;
     this.stageHold = 1.6;
+    if (stage) this.completed.add(stage.id);
+    this.onProgress([...this.completed]);
+    this.syncProgress();
     this.say(message || 'TAPPA COMPLETATA');
   }
 
@@ -419,6 +406,8 @@ export class FlightSimulator {
     this.orbiting = false;
     this.docked = true;
     this.stageBanner = 0;
+    STAGES.forEach((s) => this.completed.add(s.id));
+    this.onProgress([...this.completed]);
     this.say('PERCORSO COMPLETATO · TUTTE LE PROCEDURE DELLE MISSIONI PROVATE');
     this.syncStage();
     this.syncProgress();
@@ -437,49 +426,96 @@ export class FlightSimulator {
   }
 
   act(id) {
-    if (this.chip.id === id && this.chip.t > 0) return true;
     if (!this.running || this.paused) return false;
-    return this.codesFor(id).some((c) => this.keys.has(c));
+    switch (id) {
+      case 'left': return input.axisX <= -0.2;
+      case 'right': return input.axisX >= 0.2;
+      case 'up': return input.axisY >= 0.2;
+      case 'down': return input.axisY <= -0.2;
+      case 'accelerate': return input.accelerateHeld;
+      case 'brake': return input.maneuverHeld;
+      case 'boost': return input.boostHeld;
+      case 'shield': return input.shieldHeld;
+      case 'ion': return input.ionHeld;
+      case 'scan': return input.scanHeld || input.scanPressed;
+      case 'stabilize': return input.stabilizeHeld;
+      default: return false;
+    }
   }
 
+  isTouch() {
+    return input.lastInput ? input.lastInput === 'touch' : input.touchDevice;
+  }
+
+  // Registra un comando usato nella singola sessione: è il criterio delle
+  // tappe (meccaniche reali), non la vecchia checklist di tutti i tasti.
   mark(action) {
-    if (!action || this.tried.has(action)) return;
-    this.tried.add(action);
-    this.dom.checklist?.querySelector(`[data-sim-action="${action}"]`)?.classList.add('tried');
-    this.syncProgress();
-    this.onProgress([...this.tried]);
-    if (this.tried.size === BINDING_ACTIONS.length) this.say('TUTTI I COMANDI PROVATI · ADDESTRAMENTO COMPLETATO');
+    if (action) this.tried.add(action);
   }
 
-  tryAction(action) {
-    this.chip = { id: action, t: 0.6 };
-    this.mark(action);
-    if (action === 'pause') this.togglePause();
-    else this.press(action);
+  scanKeyLabel() {
+    return this.isTouch() ? 'SCAN' : (this.codesFor('scan').map(keyLabel).join(' / ') || 'E');
+  }
+
+  stageObjective(stage) {
+    if (!stage) return '';
+    if (this.isTouch()) {
+      if (stage.id === 'flight') return 'Muovi il joystick in orizzontale e verticale, poi prova ACCEL, FRENA, IMPULSO, SCUDO e STAB.';
+      if (stage.id === 'collect') return 'Raccogli 3 risorse: almeno una con una diagonale del joystick.';
+      if (stage.id === 'contact') return 'Premi AVVICINA: il corpo scientifico ha priorità di puntamento e l\'orbita parte da sola.';
+      if (stage.id === 'scan') return 'Mantieni l\'orbita e tocca SCAN per avviare o annullare: la quota resta salvata.';
+      if (stage.id === 'repair') return 'Energia al 100%, poi RIPARA: 6,5 secondi vulnerabile, 6 cristalli + 10 materiali.';
+      if (stage.id === 'dock') return 'Premi AVVICINA e completa l\'attracco assistito alla stazione.';
+    } else if (stage.id === 'scan') {
+      return 'Mantieni l\'orbita e tocca E per avviare o annullare: raggio verde e barra fino al 100%.';
+    }
+    return stage.objective;
+  }
+
+  stageHint(stage) {
+    if (!stage) return '';
+    if (this.isTouch()) {
+      if (stage.id === 'flight') return 'JOYSTICK + ACCEL/FRENA/IMPULSO/SCUDO/STAB';
+      if (stage.id === 'collect') return 'JOYSTICK IN DIAGONALE · 3 RACCOLTE';
+      if (stage.id === 'contact') return 'AVVICINA · ATTENDI L\'ORBITA';
+      if (stage.id === 'scan') return 'SCAN · TOCCA PER AVVIARE/ANNULLARE';
+      if (stage.id === 'repair') return 'RIPARA · ENERGIA 100% · 6 + 10 RISORSE';
+      if (stage.id === 'dock') return 'AVVICINA · ATTRAZZO ASSISTITO';
+    } else if (stage.id === 'scan') {
+      return 'E · TOCCA PER AVVIARE/ANNULLARE';
+    }
+    return stage.hint;
   }
 
   /* ---------------- INPUT ---------------- */
-  handleKeyDown(e) {
-    if (!this.visible || !this.running) return;
-    const tag = e.target && e.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    const action = actionForCode(this.bindings, e.code);
-    if (!action) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (this.keys.has(e.code)) return;
-    this.keys.add(e.code);
-    const blockedDuringRepair = this.repairActive
-      && ['left', 'right', 'up', 'down', 'accelerate', 'brake', 'boost', 'shield', 'ion', 'stabilize', 'scan', 'approach'].includes(action);
-    if (blockedDuringRepair) {
-      this.say('RIPARAZIONE IN CORSO · COMANDI DI VOLO BLOCCATI');
-      return;
+  // Il simulatore non ascolta la tastiera: legge lo stesso stato condiviso del
+  // volo (Input), così pressione, rilascio, perdita focus e annullamento sono
+  // identici in campagna e in addestramento.
+  handleInput() {
+    if (!this.visible) return;
+    const oneShot = ['pause', 'map', 'cockpit', 'nuke', 'target', 'approach', 'repair', 'scan', 'help'];
+    for (const action of oneShot) {
+      if (!input.consume(action)) continue;
+      if (action === 'pause') { this.togglePause(); continue; }
+      if (!this.running || this.paused) continue;
+      if (this.repairActive && !['map', 'cockpit', 'help'].includes(action)) {
+        this.say('RIPARAZIONE IN CORSO · COMANDI DI VOLO BLOCCATI');
+        continue;
+      }
+      this.press(action);
     }
-    this.mark(action);
-    this.press(action);
+  }
+
+  /** ESC/PAUSA in manuale: mette in pausa l'addestramento, non chiude il manuale. */
+  handleEscape() {
+    input.pressed.delete('pause');
+    if (!this.visible || !this.running) return false;
+    this.togglePause();
+    return true;
   }
 
   press(action) {
+    if (!this.running || this.paused) return;
     const stage = STAGES[this.stageIndex] || STAGES[0];
     switch (action) {
       case 'boost':
@@ -536,7 +572,13 @@ export class FlightSimulator {
         }
         break;
       case 'scan':
-        if (stage.id === 'scan' && this.orbiting) this.say('RAGGIO VERDE ATTIVO · TIENI PREMUTO E');
+        if (stage.id === 'scan' && this.orbiting) {
+          this.scanLatched = !this.scanLatched;
+          this.scanning = this.scanLatched;
+          this.say(this.scanLatched
+            ? 'RAGGIO VERDE ATTIVO · TOCCA DI NUOVO PER ANNULLARE'
+            : 'SCANSIONE IN PAUSA · L\'ORBITA RESTA STABILE');
+        }
         else if (stage.id === 'scan') this.say('ORBITA ASSENTE · R PER RIPRISTINARE');
         else if (stage.id === 'contact') this.say('PRIMA ENTRA IN ORBITA CON R');
         else this.say('NESSUN CORPO SCIENTIFICO IN ORBITA');
@@ -574,12 +616,12 @@ export class FlightSimulator {
       this.say(`ENERGIA AL ${Math.round(this.energy)}% · SERVE IL 100% PER RIPARARE`);
       return;
     }
-    if (this.crystals < 6 || this.materials < 10) {
-      this.say('RISORSE INSUFFICIENTI · SERVONO 6 CRISTALLI + 10 MATERIALI');
+    if (this.crystals < REPAIR_COST.crystals || this.materials < REPAIR_COST.materials) {
+      this.say(`RISORSE INSUFFICIENTI · SERVONO ${REPAIR_COST.crystals} CRISTALLI + ${REPAIR_COST.materials} MATERIALI`);
       return;
     }
-    this.crystals -= 6;
-    this.materials -= 10;
+    this.crystals -= REPAIR_COST.crystals;
+    this.materials -= REPAIR_COST.materials;
     this.repairDuration = this.getRepairDuration();
     this.repairTime = this.repairDuration;
     this.repairActive = true;
@@ -595,11 +637,12 @@ export class FlightSimulator {
     this.raf = 0;
     if (!this.visible) return;
     this.time += dt;
+    this.handleInput();
     if (this.running && !this.paused) this.update(dt);
     else this.updateIdle(dt);
     this.draw();
-    this.syncChips();
     this.syncReadout();
+    input.endFrame();
     this.raf = window.requestAnimationFrame(this._tick);
   }
 
@@ -615,7 +658,6 @@ export class FlightSimulator {
   }
 
   update(dt) {
-    if (this.chip.t > 0) this.chip.t -= dt;
     this.stageTime += dt;
     this.stageBanner = Math.max(0, this.stageBanner - dt);
     if (this.messageTime > 0) this.messageTime -= dt;
@@ -664,7 +706,7 @@ export class FlightSimulator {
       this.bolts.push({ x: 0, y: -30, life: 1.1 });
       this.ionCooldown = 0.16;
     }
-    if (this.act('scan')) this.mark('scan');
+    if (this.scanLatched) this.mark('scan');
 
     this.updateStage(dt);
     if (this.orbiting && !this.repairActive) this.orbitAngle += dt * 0.55;
@@ -708,6 +750,7 @@ export class FlightSimulator {
           p.ny += (this.shipY - p.ny) * Math.min(1, dt * 2.2);
         }
         if (d < 0.2) {
+          if (Math.abs(this.lateral) > 0.12 && Math.abs(this.vertical) > 0.12) this.usedDiagonal = true;
           p.collected = true;
           this.collected += 1;
           if (p.type === 'crystals') this.crystals += 3;
@@ -717,7 +760,8 @@ export class FlightSimulator {
           this.flash = Math.max(this.flash, 0.18);
           const name = p.type === 'crystals' ? 'CRISTALLI' : p.type === 'materials' ? 'MATERIALI' : p.type === 'data' ? 'DATI' : 'CAMPIONI';
           this.say(`RACCOLTA · +3 ${name} · ${this.collected}/3`);
-          if (this.collected >= 3) this.completeStage('RACCOLTA COMPLETATA · RISORSE A BORDO');
+          if (this.collected >= 3 && this.usedDiagonal) this.completeStage('RACCOLTA COMPLETATA · 3 RISORSE · MANOVRA DIAGONALE');
+          else if (this.collected >= 3) this.say('RACCOLTA 3/3 · SERVE UNA DIAGONALE PER CHIUDERE LA TAPPA');
         }
       }
     } else if (stage.id === 'contact') {
@@ -730,7 +774,7 @@ export class FlightSimulator {
         }
       }
     } else if (stage.id === 'scan') {
-      if (this.act('scan') && this.orbiting) {
+      if (this.scanLatched && this.orbiting) {
         this.scanning = true;
         this.scanProgress = Math.min(1, this.scanProgress + dt / 8);
         this.scanFx = Math.max(0, this.scanFx - dt);
@@ -745,7 +789,6 @@ export class FlightSimulator {
         }
       } else {
         this.scanning = false;
-        this.scanProgress = Math.max(0, this.scanProgress - dt * 0.8);
       }
     } else if (stage.id === 'repair') {
       if (this.repairActive) {
@@ -1341,7 +1384,7 @@ export class FlightSimulator {
     ctx.fillRect(x + 1, y + 1, (bw - 2) * this.scanProgress, 3);
     ctx.fillStyle = 'rgba(180, 220, 210, 0.85)';
     const state = this.orbiting
-      ? this.scanning ? 'RAGGIO VERDE ATTIVO' : 'ORBITA STABILE · TIENI PREMUTO E'
+      ? this.scanning ? 'RAGGIO VERDE ATTIVO' : `ORBITA STABILE · TOCCA ${this.scanKeyLabel()} PER AVVIARE`
       : 'FUORI ORBITA · R PER AVVICINARTI';
     ctx.fillText(`${SCIENCE_BODY.title.toUpperCase()} · ${state}`, x, y + 17);
     ctx.restore();
@@ -1370,7 +1413,7 @@ export class FlightSimulator {
     const line = stage.objective.length > 70 ? `${stage.objective.slice(0, 69)}…` : stage.objective;
     ctx.fillText(line, w / 2, y + 29);
     ctx.fillStyle = 'rgba(95, 231, 255, 0.75)';
-    ctx.fillText(stage.hint, w / 2, y + 39);
+    ctx.fillText(this.stageHint(stage), w / 2, y + 39);
     ctx.restore();
   }
 
@@ -1477,7 +1520,7 @@ export class FlightSimulator {
 
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(160, 190, 185, 0.8)';
-    ctx.fillText(`TAPPA ${Math.min(this.stageIndex + 1, STAGES.length)} · ${STAGES[this.stageIndex].hint}`, x + 10, y + ph - 10);
+    ctx.fillText(`TAPPA ${Math.min(this.stageIndex + 1, STAGES.length)} · ${this.stageHint(STAGES[this.stageIndex])}`, x + 10, y + ph - 10);
     ctx.restore();
   }
 
